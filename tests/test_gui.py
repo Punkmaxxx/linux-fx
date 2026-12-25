@@ -4,6 +4,7 @@ Run:  QT_QPA_PLATFORM=offscreen /usr/bin/python3 tests/test_gui.py -v
 """
 from __future__ import annotations
 
+import json
 import os
 import struct
 import sys
@@ -420,20 +421,119 @@ class TestGui(unittest.TestCase):
     def test_instance_server_socket(self):
         sock_dir = Path(tempfile.mkdtemp(prefix="fx", dir=str(self.td)))
         sock_path = sock_dir / "gui.sock"
-        hits = []
-        srv = appmod.InstanceServer(sock_path, lambda: hits.append(1))
+        tokens = []
+        srv = appmod.InstanceServer(sock_path, lambda token=None: tokens.append(token))
         try:
             self.assertTrue(sock_path.exists())
+            # legacy plain "show" message -> callback(None)
             self.assertTrue(appmod.notify_existing_instance(sock_path))
             deadline = time.time() + 1.5
-            while time.time() < deadline and not hits:
+            while time.time() < deadline and not tokens:
                 self.app.processEvents()
                 time.sleep(0.01)
-            self.assertEqual(len(hits), 1)
+            self.assertEqual(tokens, [None])
+            # JSON message with activation token -> forwarded to callback
+            msg = (json.dumps({"show": True, "xdg_activation_token": "tok-123"}) + "\n").encode()
+            self.assertTrue(appmod.notify_existing_instance(sock_path, msg))
+            deadline = time.time() + 1.5
+            while time.time() < deadline and len(tokens) < 2:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.assertEqual(tokens, [None, "tok-123"])
         finally:
             srv.close()
         self.assertFalse(sock_path.exists())
         self.assertFalse(appmod.notify_existing_instance(sock_path))
+
+    def test_choose_qpa_platform(self):
+        base = {"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
+        self.assertEqual(appmod.choose_qpa_platform(dict(base)), "xcb")
+        self.assertIsNone(appmod.choose_qpa_platform({**base, "DISPLAY": ""}))
+        self.assertIsNone(appmod.choose_qpa_platform({**base, "WAYLAND_DISPLAY": ""}))
+        self.assertIsNone(appmod.choose_qpa_platform({**base, "QT_QPA_PLATFORM": "wayland"}))
+        self.assertEqual(appmod.choose_qpa_platform({**base, "FXSOUND_QPA_PLATFORM": "wayland"}), "wayland")
+        self.assertEqual(appmod.choose_qpa_platform({**base, "FXSOUND_QPA_PLATFORM": "x11"}), "xcb")
+        self.assertIsNone(appmod.choose_qpa_platform({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}))
+        self.assertIsNone(appmod.choose_qpa_platform({"XDG_SESSION_TYPE": "wayland"}))
+
+    def test_show_from_tray_forwards_activation_token(self):
+        win = self.win
+        old = os.environ.pop("XDG_ACTIVATION_TOKEN", None)
+        try:
+            win.hide()
+            self.app.processEvents()
+            win._show_from_tray("tok-abc")
+            self.app.processEvents()
+            self.assertEqual(os.environ.get("XDG_ACTIVATION_TOKEN"), "tok-abc")
+            self.assertTrue(win.isVisible())
+            # no token -> env untouched
+            os.environ.pop("XDG_ACTIVATION_TOKEN", None)
+            win.hide()
+            win._show_from_tray()
+            self.assertNotIn("XDG_ACTIVATION_TOKEN", os.environ)
+        finally:
+            if old is None:
+                os.environ.pop("XDG_ACTIVATION_TOKEN", None)
+            else:
+                os.environ["XDG_ACTIVATION_TOKEN"] = old
+
+    def test_engine_status_probe_does_not_block_ui(self):
+        win = self.win
+        old_status = appmod.engine_status
+
+        def slow_status():
+            time.sleep(0.25)
+            return {"running": True, "mode": "direct", "service_active": True,
+                    "node": {"capture_id": 1}}
+
+        appmod.engine_status = slow_status
+        try:
+            win._status_future = None
+            t0 = time.perf_counter()
+            win._kick_status_probe()
+            self.assertLess(time.perf_counter() - t0, 0.05)
+            t0 = time.perf_counter()
+            win._poll_async()
+            self.assertLess(time.perf_counter() - t0, 0.05)
+            deadline = time.time() + 2.0
+            while time.time() < deadline and win.status_pill.text() != "Enhanced · system-wide":
+                self.app.processEvents()
+                time.sleep(0.02)
+                win._poll_async()
+            self.assertEqual(win.status_pill.text(), "Enhanced · system-wide")
+        finally:
+            appmod.engine_status = old_status
+            win._status_future = None
+
+    def test_engine_start_runs_in_background(self):
+        win = self.win
+        old_status = appmod.engine_status
+        old_ensure = win.ctl.ensure_engine
+
+        def slow_ensure():
+            time.sleep(0.25)
+            return True
+
+        win.ctl.ensure_engine = slow_ensure
+        appmod.engine_status = lambda: {"running": True, "mode": "direct",
+                                        "service_active": True, "node": {"capture_id": 1}}
+        try:
+            win._engine_future = None
+            t0 = time.perf_counter()
+            win._engine_start(silent=True)
+            self.assertLess(time.perf_counter() - t0, 0.05)
+            self.assertIn("Starting engine", win.status_pill.text())
+            deadline = time.time() + 2.0
+            while time.time() < deadline and win._engine_future is not None:
+                self.app.processEvents()
+                time.sleep(0.02)
+                win._poll_async()
+            self.assertIsNone(win._engine_future)
+            self.assertEqual(win.status_pill.text(), "Enhanced · system-wide")
+        finally:
+            appmod.engine_status = old_status
+            win.ctl.ensure_engine = old_ensure
+            win._engine_future = None
 
 
 if __name__ == "__main__":

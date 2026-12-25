@@ -55,15 +55,65 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   ran CLI/engine/plugin-probe from the extracted tree OK. `make deb` wrapper;
   `docs/screenshot.png` is the README screenshot (offscreen capture with live
   engine). `packaging/.build/` and `dist/` git-ignored.
-  - **v0.2.0 release** (tray icon + close-to-tray + modern compact UI):
-    `packaging/VERSION` = 0.2.0, `gui/fxsound_linux/__init__.py`
-    `__version__ = "0.2.0"` (used by `--version` and
-    `QApplication.applicationVersion()`), rebuilt `dist/linux-fx_0.2.0_all.deb`
-    sha256 `38f338f031b26abedd0b42ca1f49c1a512384dbf13269fd2c32fb17d275da7a4`
-    (control `Version: 0.2.0`, Installed-Size 820; local `~/.local` install
-    refreshed too); old 0.1.0 `.deb`/`.build` outputs removed. Extracted-tree
-    re-check: `--version` → `fxsound-linux 0.2.0`, app.py has the 132 px EQ
-    sliders + tray code, desktop file validates.
+  - **v0.2.0 release** (tray icon + close-to-tray + modern compact UI): version
+    0.2.0 in packaging/VERSION + `__version__`; `dist/linux-fx_0.2.0_all.deb`.
+  - **v0.2.1** (Ubuntu 26.04 busy-cursor mitigation + async engine control):
+    `packaging/VERSION` = 0.2.1, `gui/fxsound_linux/__init__.py`
+    `__version__ = "0.2.1"` (used by `--version` and
+    `QApplication.applicationVersion()`), rebuilt `dist/linux-fx_0.2.1_all.deb`
+    rebuilt with sha256
+    `40cdafc0e9f6386f3115dce8110eec4b6f8ffca392960325a5d60463d585d4be`
+    (control `Version: 0.2.1`, Installed-Size 828, ~196 KB); local `~/.local`
+    install refreshed; old 0.2.0 outputs removed. Extracted-tree re-check:
+    `--version` → `fxsound-linux 0.2.1`, app.py contains choose_qpa_platform /
+    ThreadPoolExecutor / xdg_activation_token (6 matches), desktop file
+    validates; engine_test ALL PASSED, GUI 27/27, pipeline OK (live case skipped
+    because the user's engine service was already active; left running).
+* **Ubuntu 26.04 busy-cursor investigation (v0.2.1)**: user reported a long
+  "processing" cursor when using the app. Measured app-side: preset select/UI
+  refresh ≈ 10 ms, `engine_status()` ≈ 22 ms (`pw-dump` 10 ms + systemctl 0 ms),
+  `_tick` 0.07 ms, power toggle 38 ms, `load_builtin/bonus_presets` ≈ 1.5 ms — so
+  the 15–30 s spinner is NOT audio/UI work. Found known system bug: Ubuntu
+  LP #2171391 (qt6-wayland 6.10.2-4, Confirmed, unassigned as of 2026-12-09):
+  Qt 6 / PySide6 native-Wayland apps trigger GNOME Shell 50's launch-feedback
+  spinning cursor for ~20-30 s when a window requests activation; reproduced
+  on 26.04.1 GNOME Shell 50.1 with PySide6; workarounds per bug: X11/XWayland
+  backend (`xcb`) or having an existing `XDG_ACTIVATION_TOKEN` when activating.
+  Related: LP #2148049 / mutter #4726 generic launch busy cursor (fixed in
+  mutter 50.1-0ubuntu2.1; machine has 50.1-0ubuntu2.5, 50.1-0ubuntu2.6 pending
+  update), Fedora BZ #2458185, Ubuntu bug #2146345, FlClash #3215 (busy cursor
+  after restoring from tray/dock on 26.04.1 GNOME 50.1),
+  rust-teams PR #789 (forward `XDG_ACTIVATION_TOKEN` from second launch to
+  running instance). Ubuntu 26.04.1 release notes list mutter cursor fixes but
+  the Qt6-Wayland token issue remains open; `qt6-wayland` has no fixed package
+  available (`apt-cache policy` Candidate 6.10.2-4), mutter 50.1-0ubuntu2.6
+  is an optional pending upgrade.
+  - App mitigations: (1) `choose_qpa_platform(env)` in app.py — when
+    `QT_QPA_PLATFORM` is unset and `FXSOUND_QPA_PLATFORM` is auto (default),
+    force `xcb` if `XDG_SESSION_TYPE=wayland`, `WAYLAND_DISPLAY` and `DISPLAY`
+    are set (GNOME session env has DISPLAY=:0/XWayland on this machine); new
+    `--wayland` / `--x11` flags and `FXSOUND_QPA_PLATFORM=wayland|xcb`;
+    verified `QApplication` xcb connects on real XWayland (`DISPLAY=:0`,
+    XAUTHORITY, 1920x1080) and `xvfb-run` smoke with XDG_SESSION_TYPE=wayland
+    logs `fxdebug: QT_QPA_PLATFORM='xcb'`, runs 6 s, no tracebacks.
+    (2) Single-instance socket now carries JSON `{"show": true,
+    "xdg_activation_token": "..."}`; `InstanceServer` parses it and passes the
+    token to `_show_from_tray(token)`, which sets `XDG_ACTIVATION_TOKEN` before
+    showNormal/raise_/activateWindow (legacy plain `show` message still works,
+    token None). (3) Engine ops never block UI: `ThreadPoolExecutor(max_workers=1)`
+    in MainWindow; `_kick_status_probe()` submits `engine_status` (every ~2 s
+    from `_tick`), `_poll_async()` collects finished futures every 40 ms;
+    `_engine_start/_stop/_restart` submit `ctl.ensure_engine/stop_engine/
+    restart_engine` in background, pill shows "Starting/Restarting engine…",
+    errors shown from `_on_engine_action_done` only if not silent; `_on_power_toggle`
+    and `_tray_toggle_power` use cached `_last_running` instead of synchronous
+    `engine_status`; `_shutdown_executor()` on accepted close/quit.
+  - GUI tests now 27/27: added `test_choose_qpa_platform`,
+    `test_show_from_tray_forwards_activation_token`,
+    `test_engine_status_probe_does_not_block_ui`,
+    `test_engine_start_runs_in_background`, and the instance socket test now
+    checks legacy + JSON token forwarding. README has a Troubleshooting section
+    with the launchpad/Fedora/FlClash references and the workaround flags.
 * **Installer** (`install.sh`): builds, installs to `~/.local` (or PREFIX),
   launchers `fxsound-linux` / `fxsound-linux-ctl`, package +
   `libfxsound_ladspa.so` under `~/.local/lib/fxsound-linux`, icons (256/128/64/

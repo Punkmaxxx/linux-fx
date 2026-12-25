@@ -7,9 +7,11 @@ through shared memory (state.shm), so they apply on the next audio block.
 """
 from __future__ import annotations
 
+import json
 import os
 import socket
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRectF, QSocketNotifier, Qt, QTimer, Signal
@@ -349,6 +351,35 @@ def make_tray_icon(state: str) -> QIcon:
     return icon
 
 
+def choose_qpa_platform(env=None):
+    """Return the QT_QPA_PLATFORM to force, or None to leave Qt's default.
+
+    On GNOME/Wayland, Qt 6's native Wayland backend triggers a known GNOME
+    Shell 50 / mutter launch-feedback bug: the busy/spinning cursor stays for
+    ~15-30 s after a window requests activation (Ubuntu LP #2171391,
+    qt6-wayland; mutter #4726 / LP #2148049). Running Qt via XWayland (xcb)
+    avoids the issue, so 'auto' selects xcb on a Wayland session when XWayland
+    is available (DISPLAY set). Explicit QT_QPA_PLATFORM always wins;
+    FXSOUND_QPA_PLATFORM or --wayland/--x11 override the auto choice.
+    """
+    env = os.environ if env is None else env
+    if env.get("QT_QPA_PLATFORM"):
+        return None
+    pref = (env.get("FXSOUND_QPA_PLATFORM") or "auto").strip().lower()
+    if pref in ("xcb", "x11"):
+        return "xcb"
+    if pref == "wayland":
+        return "wayland"
+    if pref == "offscreen":
+        return "offscreen"
+    if pref != "auto":
+        return None
+    if (env.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+            and env.get("WAYLAND_DISPLAY") and env.get("DISPLAY")):
+        return "xcb"
+    return None
+
+
 def notify_existing_instance(sock_path: Path, message: bytes = b"show\n") -> bool:
     """Ask a running GUI instance to raise its window (single-instance)."""
     try:
@@ -396,18 +427,30 @@ class InstanceServer(QObject):
             conn, _ = self._sock.accept()
         except OSError:
             return
+        token = None
         try:
             conn.settimeout(0.2)
             try:
-                conn.recv(64)
+                raw = conn.recv(1024)
             except OSError:
-                pass
+                raw = b""
+            text = raw.decode("utf-8", "ignore").strip()
+            if text.startswith("{"):
+                try:
+                    data = json.loads(text)
+                    if isinstance(data, dict):
+                        token = data.get("xdg_activation_token") or None
+                except ValueError:
+                    pass
         finally:
             conn.close()
         if os.environ.get("FXSOUND_DEBUG") == "1":
-            print("fxdebug: instance socket activation", flush=True)
+            print("fxdebug: instance socket activation token=%r" % (bool(token),), flush=True)
         if self.callback:
-            self.callback()
+            try:
+                self.callback(token)
+            except TypeError:
+                self.callback()
 
     def close(self):
         if self._notifier is not None:
@@ -454,6 +497,11 @@ class MainWindow(QMainWindow):
         self._load_settings_into_ui()
         self._refresh_presets()
         self._refresh_engine_status()
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fxsound-ctl")
+        self._status_future = None
+        self._engine_future = None
+        self._engine_future_meta = None
+        self._last_engine_error = None
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
         self._timer.start(40)
@@ -830,9 +878,15 @@ class MainWindow(QMainWindow):
         if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
             self._show_from_tray()
 
-    def _show_from_tray(self):
+    def _show_from_tray(self, activation_token=None):
+        if activation_token:
+            # Forwarded by a second launch (GNOME dock / app grid): using the
+            # existing xdg_activation token lets GNOME end its launch feedback
+            # (busy cursor) immediately instead of waiting for the timeout.
+            os.environ["XDG_ACTIVATION_TOKEN"] = str(activation_token)
         if os.environ.get("FXSOUND_DEBUG") == "1":
-            print("fxdebug: _show_from_tray visible before", self.isVisible(), flush=True)
+            print("fxdebug: _show_from_tray visible before", self.isVisible(),
+                  "token", bool(activation_token), flush=True)
         self.showNormal()
         self.raise_()
         self.activateWindow()
@@ -851,10 +905,11 @@ class MainWindow(QMainWindow):
             self.power_btn.setChecked(want)  # runs _on_power_toggle
         else:
             self.ctl.set_power(want)
-            if want and not engine_status().get("running"):
+            if want and not self._last_running:
                 self._engine_start(silent=True)
             else:
-                self._refresh_engine_status()
+                self._set_status(self._last_running and want, self._last_running)
+                self._kick_status_probe()
         self._refresh_tray_menu()
 
     def _tray_select_preset(self, name: str):
@@ -884,6 +939,7 @@ class MainWindow(QMainWindow):
                 self.tray_icon.hide()
             except Exception:
                 pass
+        self._shutdown_executor()
         self.close()
         QApplication.instance().quit()
 
@@ -968,11 +1024,11 @@ class MainWindow(QMainWindow):
         if self._updating:
             return
         self.ctl.set_power(checked)
-        if checked:
-            st = engine_status()
-            if not st["running"]:
-                self._engine_start(silent=True)
-        self._refresh_engine_status()
+        if checked and not self._last_running:
+            self._engine_start(silent=True)
+        else:
+            self._set_status(self._last_running and bool(checked), self._last_running)
+            self._kick_status_probe()
         self._refresh_tray_menu()
 
     def _on_effect_changed(self, idx, value):
@@ -1077,15 +1133,19 @@ class MainWindow(QMainWindow):
         self._refresh_presets()
 
     # ------------------------------------------------------------- engine ops
+    def _apply_engine_status(self, st):
+        running = bool((st or {}).get("running"))
+        power = bool(self.ctl.settings.get("power", True))
+        self._set_status(running and power, running)
+        self.power_btn.setEnabled(True)
+
     def _refresh_engine_status(self):
+        """Synchronous status check (used at startup/show and after actions)."""
         try:
             st = engine_status()
         except Exception:
             st = {"running": False}
-        running = bool(st.get("running"))
-        power = bool(self.ctl.settings.get("power", True))
-        self._set_status(running and power, running)
-        self.power_btn.setEnabled(True)
+        self._apply_engine_status(st)
 
     def _set_status(self, enhanced, running):
         if not running:
@@ -1104,38 +1164,87 @@ class MainWindow(QMainWindow):
         self._refresh_tray_menu()
         self._update_tray_icon()
 
-    def _engine_start(self, silent=False):
-        self.status_pill.setText("Starting engine…")
+    def _kick_status_probe(self):
+        """Queue one background engine_status() call (never blocks the UI)."""
+        ex = getattr(self, "_executor", None)
+        if ex is None:
+            return
+        if self._status_future is None:
+            self._status_future = ex.submit(engine_status)
+
+    def _poll_async(self):
+        """Called every ~40 ms from _tick: collect finished background work."""
+        fut = self._status_future
+        if fut is not None and fut.done():
+            self._status_future = None
+            try:
+                st = fut.result()
+            except Exception:
+                st = {"running": False}
+            self._apply_engine_status(st)
+        fut = self._engine_future
+        if fut is not None and fut.done():
+            self._engine_future = None
+            meta = self._engine_future_meta or {}
+            self._engine_future_meta = None
+            try:
+                result = fut.result()
+            except Exception as exc:
+                result = exc
+            self._on_engine_action_done(result, meta)
+
+    def _on_engine_action_done(self, result, meta):
+        action = meta.get("action", "start")
+        silent = bool(meta.get("silent"))
+        ok = result is True or (result is not None and not isinstance(result, Exception) and bool(result))
+        exc = result if isinstance(result, Exception) else None
+        if not ok and not silent:
+            if exc is not None:
+                QMessageBox.warning(self, "Engine", f"Could not {action} the engine:\n{exc}")
+            elif action == "start":
+                QMessageBox.warning(self, "Engine",
+                                    "The FxSound engine did not start. Make sure PipeWire and WirePlumber are "
+                                    "running and the plugin is installed.")
+            else:
+                QMessageBox.warning(self, "Engine", f"The engine {action} action failed.")
+        self._refresh_engine_status()
+
+    def _run_engine_action(self, action, fn, silent=False):
+        ex = getattr(self, "_executor", None)
+        if ex is None:
+            return False
+        if self._engine_future is not None and not self._engine_future.done():
+            return False  # an action is already in flight
+        self._engine_future_meta = {"action": action, "silent": bool(silent)}
+        self._engine_future = ex.submit(fn)
+        return True
+
+    def _set_busy_pill(self, text):
+        self.status_pill.setText(text)
         self.status_pill.setProperty("state", "off")
         self.status_pill.style().unpolish(self.status_pill)
         self.status_pill.style().polish(self.status_pill)
-        QApplication.processEvents()
-        try:
-            ok = self.ctl.ensure_engine()
-        except Exception as e:
-            ok = False
-            if not silent:
-                QMessageBox.warning(self, "Engine", f"Could not start the engine:\n{e}")
-        self._refresh_engine_status()
-        if not ok and not silent:
-            QMessageBox.warning(self, "Engine",
-                                "The FxSound engine did not start. Make sure PipeWire and WirePlumber are "
-                                "running and the plugin is installed.")
-        return ok
+
+    def _engine_start(self, silent=False):
+        self._set_busy_pill("Starting engine…")
+        self._run_engine_action("start", self.ctl.ensure_engine, silent=silent)
+        return True
 
     def _engine_stop(self):
-        try:
-            self.ctl.stop_engine()
-        except Exception as e:
-            QMessageBox.warning(self, "Engine", f"Could not stop the engine:\n{e}")
-        self._refresh_engine_status()
+        self._run_engine_action("stop", self.ctl.stop_engine)
 
     def _engine_restart(self):
-        try:
-            self.ctl.restart_engine()
-        except Exception as e:
-            QMessageBox.warning(self, "Engine", f"Could not restart the engine:\n{e}")
-        self._refresh_engine_status()
+        self._set_busy_pill("Restarting engine…")
+        self._run_engine_action("restart", self.ctl.restart_engine)
+
+    def _shutdown_executor(self):
+        ex = getattr(self, "_executor", None)
+        if ex is not None:
+            self._executor = None
+            try:
+                ex.shutdown(wait=False, cancel_futures=True)
+            except Exception:
+                pass
 
     def _disable_and_quit(self):
         try:
@@ -1153,6 +1262,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
         self._refresh_engine_status()
+        self._shutdown_executor()
         self.close()
         QApplication.instance().quit()
 
@@ -1187,10 +1297,11 @@ class MainWindow(QMainWindow):
         fb = self.ctl.feedback()
         if fb:
             self.spectrum.set_feedback(fb)
+        self._poll_async()
         self._status_timer_counter += 1
         if self._status_timer_counter >= 50:  # ~2s
             self._status_timer_counter = 0
-            self._refresh_engine_status()
+            self._kick_status_probe()
 
     def closeEvent(self, event):
         try:
@@ -1212,6 +1323,7 @@ class MainWindow(QMainWindow):
                 except Exception:
                     pass
             return
+        self._shutdown_executor()
         event.accept()
 
     def showEvent(self, event):
@@ -1226,6 +1338,10 @@ def main(argv=None) -> int:
     parser.add_argument("--shm", help="override shared-memory state file")
     parser.add_argument("--no-engine", action="store_true", help="do not auto-start the engine")
     parser.add_argument("--no-tray", action="store_true", help="disable the system tray icon")
+    parser.add_argument("--wayland", action="store_true",
+                        help="use Qt's native Wayland backend (may hit the GNOME 50 busy-cursor bug)")
+    parser.add_argument("--x11", action="store_true",
+                        help="use XWayland / xcb backend (workaround for the busy-cursor bug)")
     parser.add_argument("--version", action="store_true", help="print version and exit")
     args, qt_args = parser.parse_known_args(argv)
     if args.version:
@@ -1240,9 +1356,21 @@ def main(argv=None) -> int:
     if not args.config_dir and not args.shm and os.environ.get("FXSOUND_NO_TRAY") != "1":
         rt = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/fxsound-linux-{os.getuid()}"
         sock_path = Path(rt) / "fxsound-linux" / "gui.sock"
-        if notify_existing_instance(sock_path):
+        token = os.environ.get("XDG_ACTIVATION_TOKEN") or ""
+        msg = (json.dumps({"show": True, "xdg_activation_token": token}) + "\n").encode()
+        if notify_existing_instance(sock_path, msg):
             print("FxSound for Linux is already running — showing its window.")
             return 0
+    if args.x11:
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+    elif args.wayland:
+        os.environ["QT_QPA_PLATFORM"] = "wayland"
+    else:
+        forced = choose_qpa_platform()
+        if forced:
+            os.environ["QT_QPA_PLATFORM"] = forced
+        if os.environ.get("FXSOUND_DEBUG") == "1":
+            print("fxdebug: QT_QPA_PLATFORM=%r" % os.environ.get("QT_QPA_PLATFORM"), flush=True)
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName(APP_TITLE)
     app.setApplicationVersion(__version__)

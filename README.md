@@ -119,8 +119,8 @@ FxSound & Quit** or **Engine → Stop engine** to disable system-wide processing
 ### System-wide `.deb` package
 
 ```bash
-./packaging/build_deb.sh              # -> dist/linux-fx_0.2.0_all.deb (also: make deb)
-sudo apt install ./dist/linux-fx_0.2.0_all.deb   # or: ./packaging/build_deb.sh --install
+./packaging/build_deb.sh              # -> dist/linux-fx_0.2.1_all.deb (also: make deb)
+sudo apt install ./dist/linux-fx_0.2.1_all.deb   # or: ./packaging/build_deb.sh --install
 ```
 
 The `.deb` installs the app read-only under `/opt/linux-fx`, wrappers
@@ -183,6 +183,14 @@ it; on GNOME the tray menu is the primary interaction (Ubuntu's
 enable an AppIndicator/StatusNotifier extension; KDE, XFCE and Cinnamon support
 StatusNotifierItem natively).
 
+Display backend: on GNOME/Wayland sessions FxSound defaults to Qt's X11/XWayland
+backend (`xcb`) to avoid the known Ubuntu 26.04 GNOME Shell 50 + Qt 6 Wayland
+busy-cursor bug (see Troubleshooting below). Use `fxsound-linux --wayland` or
+`FXSOUND_QPA_PLATFORM=wayland fxsound-linux` to opt into native Wayland, and
+`--x11` to force XWayland. The launcher also forwards `XDG_ACTIVATION_TOKEN` to
+the running instance when you re-launch from the app grid/dock, so GNOME ends
+its launch spinner immediately.
+
 Explicit quit paths: **File → Quit** or tray **Quit (keep engine running)**
 close the GUI but leave the engine service running; **Disable FxSound && Quit**
 stops the engine first. `fxsound-linux --no-tray` disables the tray for one run
@@ -216,8 +224,8 @@ make -j$(nproc) all       # build/libfxsound_ladspa.so
 make tests                # + build/engine_test, build/ladspa_probe
 ./build/engine_test       # synthetic-tone verification of the DSP engine
 python3 tests/test_pipeline.py   # 7 tests: shm, presets, LADSPA probe metrics, controller, live PipeWire routing
-QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 23 tests: GUI widget/state/shm, preset filter, tray menu, close-to-tray, socket
-make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.2.0_all.deb
+QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 27 tests: GUI widget/state/shm, preset filter, tray menu, close-to-tray, socket, platform choice, async engine ops
+make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.2.1_all.deb
 ```
 
 `engine_test` checks: bypass bit-exact, neutral ≈ −0.3 dB, THD, EQ +6 dB → +5.7 dB,
@@ -235,6 +243,48 @@ Bass/Fidelity frequency response, Dynamic Boost lift/limit, master gain,
   system service; it lives only while the user service/process runs.
 * Mirrors/latency are PipeWire's filter-chain defaults.
 * No Windows/macOS support (Windows already has FxSound).
+
+## Troubleshooting: spinning / busy cursor on Ubuntu 26.04 (Wayland)
+
+If a spinner/wait cursor lingers for ~15-30 seconds after opening, restoring
+from the tray, or clicking around a Qt app on Ubuntu 26.04 / 26.04.1 (GNOME
+Shell 50, Wayland), that is a **known Ubuntu/GNOME + Qt 6 integration bug**, not
+slow audio processing:
+
+* **Ubuntu LP #2171391** — "Qt6 apps show busy cursor for ~20-30 s when opening a
+  window on GNOME 50 Wayland" (`qt6-wayland` 6.10.2-4; confirmed on 26.04 and
+  reproduced on 26.04.1 with GNOME Shell 50.1 + a PySide6 app). Cause: the
+  xdg-activation token request/startup-feedback handshake never completes, so
+  GNOME keeps the busy cursor until its timeout. Reported workarounds in the
+  bug: use X11/XWayland (`xcb`) backend, or make an existing
+  `XDG_ACTIVATION_TOKEN` available when activating the window.
+* **Ubuntu LP #2148049 / mutter #4726** — generic launch busy-cursor defect;
+  fixed in mutter `50.1-0ubuntu2.1` (already included in the installed
+  `50.1-0ubuntu2.5` / Ubuntu 26.04.1 image; `50.1-0ubuntu2.6` is an optional
+  update).
+* **Fedora BZ #2458185**, **Ubuntu bug #2146345**, **FlClash #3215** ("busy
+  cursor keeps spinning after restoring the window from the tray or the dock" on
+  26.04.1 GNOME 50.1), and **Rusty Teams PR #789** (forward
+  `XDG_ACTIVATION_TOKEN` from the second launch to the running instance) are
+  the same GNOME 50 launch-feedback/token family of issues.
+
+What FxSound for Linux does about it (v0.2.1+):
+
+1. **XWayland by default on Wayland sessions** — `choose_qpa_platform()` picks
+   `QT_QPA_PLATFORM=xcb` when `XDG_SESSION_TYPE=wayland`, `WAYLAND_DISPLAY` and
+   `DISPLAY` (XWayland) are present. Opt out with `--wayland` or
+   `FXSOUND_QPA_PLATFORM=wayland`.
+2. **Activation-token forwarding** — a second launch from the app grid/dock
+   sends its `XDG_ACTIVATION_TOKEN` over the single-instance socket and the
+   running instance uses it before `showNormal()/activateWindow()`.
+3. **No UI-thread blocking** — engine status polling, start, stop and restart
+   run in a background worker; preset/HUD updates stay in the ~1-10 ms range
+   (measured), so buttons never freeze the window (which can also stall the
+   compositor's cursor handshake).
+
+If you still see the spinner on native Wayland, it is the upstream
+`qt6-wayland` bug: watch LP #2171391 for the fixed package, keep
+gnome-shell/mutter updated, or run with XWayland (`--x11`, the default).
 
 ## Credits & license
 
