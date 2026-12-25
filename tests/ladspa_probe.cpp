@@ -34,6 +34,7 @@ typedef struct {
     const int *PortDescriptors;
     const char *const *PortNames;
     const void *PortRangeHints;
+    void *ImplementationData;
     LADSPA_Handle (*instantiate)(const void *Descriptor, unsigned long SampleRate);
     void (*connect_port)(LADSPA_Handle Instance, unsigned long Port, LADSPA_Data *Data);
     void (*activate)(LADSPA_Handle Instance);

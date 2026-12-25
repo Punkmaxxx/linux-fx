@@ -137,6 +137,7 @@ class SharedStateWriter:
         seq = struct.unpack_from("<I", mm, off_seq)[0]
         seq = (seq | 1) & 0xFFFFFFFF
         struct.pack_into("<I", mm, off_seq, seq)
+        struct.pack_into("<II", mm, 0, FX_SHM_MAGIC, FX_SHM_VERSION)
         self._params_seq = (self._params_seq + 1) & 0xFFFFFFFF
         self.ct.params_seq = self._params_seq
         raw = ctypes.string_at(ctypes.addressof(self.ct), size)

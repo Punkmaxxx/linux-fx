@@ -37,6 +37,7 @@ typedef struct {
     const int *PortDescriptors;
     const char *const *PortNames;
     const void *PortRangeHints;
+    void *ImplementationData;
     LADSPA_Handle (*instantiate)(const void *Descriptor, unsigned long SampleRate);
     void (*connect_port)(LADSPA_Handle Instance, unsigned long Port, LADSPA_Data *Data);
     void (*activate)(LADSPA_Handle Instance);
@@ -219,10 +220,13 @@ static void ladspa_run(LADSPA_Handle h, unsigned long n)
         if (changed) apply_state(p, st);
     }
 
-    if (!p->engine) {
-        /* No DSP available: passthrough */
+    if (!p->engine || !p->have_state) {
+        /* No DSP or no GUI state available yet: bit-exact passthrough. */
         memcpy(p->out_l, p->in_l, n * sizeof(float));
         memcpy(p->out_r, p->in_r, n * sizeof(float));
+        p->frames_total += n;
+        p->frames_since_spec += (uint32_t)n;
+        p->spec_ticks++;
         return;
     }
 
@@ -319,6 +323,7 @@ static const LADSPA_Descriptor_stub kDescriptor = {
     kPortDescriptors,
     kPortNames,
     kHints,
+    nullptr,
     ladspa_instantiate,
     ladspa_connect_port,
     ladspa_activate,

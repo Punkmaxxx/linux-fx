@@ -28,10 +28,9 @@ struct Measurement {
     double thd_db; /* harmonics 2..5 relative to fundamental, approximate */
 };
 
-static Measurement measure(FxDsp *e, double f, double amp, int sr = 48000)
+static Measurement measure(FxDsp *e, double f, double amp, int sr = 48000, int warm = 24000)
 {
     const int ch = 2;
-    const int warm = 24000;
     const int n = 32768;
     std::vector<float> in, out;
     in.resize((size_t)warm * ch);
@@ -160,15 +159,17 @@ int main()
         fxdsp_set_effect(e, FX_EFFECT_FIDELITY, 0.0f);
     }
 
-    /* 6. Dynamic boost: louder at low input level (compression / gain) */
+    /* 6. Dynamic boost: lifts quiet material, limits loud material.
+     * The Maximizer adapts its boost to recent input level (~6 s estimator),
+     * so give the quiet measurement a long warm-up. */
     reset_neutral(e);
     {
-        auto lo0 = measure(e, 1000, 0.05);
+        auto lo0 = measure(e, 1000, 0.05, 48000, 48000);
         fxdsp_set_effect(e, FX_EFFECT_DYNAMIC_BOOST, 0.9f);
-        auto lo1 = measure(e, 1000, 0.05);
-        auto hi1 = measure(e, 1000, 0.5);
+        auto lo1 = measure(e, 1000, 0.05, 48000, 8 * 48000);
+        auto hi1 = measure(e, 1000, 0.5, 48000, 48000);
         char d[128]; snprintf(d, sizeof d, "quiet %.2f->%.2f dB, loud %.2f dB", lo0.gain_db, lo1.gain_db, hi1.gain_db);
-        check(lo1.gain_db - lo0.gain_db > 1.5, "dynamic boost lifts quiet signal", d);
+        check(lo1.gain_db - lo0.gain_db > 4.0, "dynamic boost lifts quiet signal", d);
         check(hi1.gain_db < lo1.gain_db, "dynamic boost limits louder signal", d);
         fxdsp_set_effect(e, FX_EFFECT_DYNAMIC_BOOST, 0.0f);
     }
