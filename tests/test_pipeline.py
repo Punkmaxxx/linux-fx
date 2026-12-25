@@ -220,13 +220,32 @@ class TestLivePipeWire(unittest.TestCase):
                 if not ctl.ensure_engine():
                     self.skipTest("could not start engine (PipeWire session?)")
                 self.assertTrue(ctl.status()["running"])
-                r = subprocess.run(["pw-play", str(wav)], capture_output=True, text=True, timeout=30)
-                self.assertEqual(r.returncode, 0, r.stderr[:300])
-                time.sleep(0.4)
-                fb = ctl.feedback()
-                self.assertIsNotNone(fb)
-                self.assertGreater(fb["frames"], 0)
-                self.assertGreater(max(fb["peak_left"], fb["peak_right"]), 0.01)
+                # Poll feedback while the tone plays: the smart filter can
+                # suspend as soon as pw-play exits, and a trailing silent block
+                # may otherwise be the last published peak.
+                proc = subprocess.Popen(["pw-play", str(wav)], stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True)
+                peak = 0.0
+                frames = 0
+                deadline = time.time() + 4.0
+                try:
+                    while time.time() < deadline:
+                        time.sleep(0.1)
+                        fb = ctl.feedback()
+                        if fb:
+                            peak = max(peak, fb["peak_left"], fb["peak_right"])
+                            frames = max(frames, fb["frames"])
+                            if peak > 0.05:
+                                break
+                finally:
+                    try:
+                        out, _ = proc.communicate(timeout=30)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        out, _ = proc.communicate()
+                self.assertEqual(proc.returncode, 0, (out or "")[:300])
+                self.assertGreater(frames, 0)
+                self.assertGreater(peak, 0.05)
                 self.assertEqual(ctl.select_preset("Music"), True)
                 self.assertTrue(ctl.stop_engine())
                 self.assertFalse(ctl.status()["running"])
