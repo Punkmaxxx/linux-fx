@@ -46,7 +46,7 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   (`FXSOUND_SHM`, `FXSOUND_FILTER_CONFIG`, `FXSOUND_ENGINE_MODE=direct`).
 * **Packaging**: `packaging/build_deb.sh` (VERSION 0.2.0; `gui/fxsound_linux/__init__.py`
   carries the matching `__version__` used by `--version`) builds
-  `dist/linux-fx_0.2.0_all.deb` (~190 KB): payload under `/opt/linux-fx`
+  `dist/linux-fx_0.2.0_all.deb` (~196 KB): payload under `/opt/linux-fx`
   (package + plugin), wrappers `/usr/bin/fxsound-linux` /
   `/usr/bin/fxsound-linux-ctl` (`PYTHONPATH=/opt/linux-fx/app`,
   `FXSOUND_PLUGIN=/opt/linux-fx/libfxsound_ladspa.so`), icons, desktop entry
@@ -55,6 +55,15 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   ran CLI/engine/plugin-probe from the extracted tree OK. `make deb` wrapper;
   `docs/screenshot.png` is the README screenshot (offscreen capture with live
   engine). `packaging/.build/` and `dist/` git-ignored.
+  - **v0.2.0 release** (tray icon + close-to-tray + modern compact UI):
+    `packaging/VERSION` = 0.2.0, `gui/fxsound_linux/__init__.py`
+    `__version__ = "0.2.0"` (used by `--version` and
+    `QApplication.applicationVersion()`), rebuilt `dist/linux-fx_0.2.0_all.deb`
+    sha256 `38f338f031b26abedd0b42ca1f49c1a512384dbf13269fd2c32fb17d275da7a4`
+    (control `Version: 0.2.0`, Installed-Size 820; local `~/.local` install
+    refreshed too); old 0.1.0 `.deb`/`.build` outputs removed. Extracted-tree
+    re-check: `--version` → `fxsound-linux 0.2.0`, app.py has the 132 px EQ
+    sliders + tray code, desktop file validates.
 * **Installer** (`install.sh`): builds, installs to `~/.local` (or PREFIX),
   launchers `fxsound-linux` / `fxsound-linux-ctl`, package +
   `libfxsound_ladspa.so` under `~/.local/lib/fxsound-linux`, icons (256/128/64/
