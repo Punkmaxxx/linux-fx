@@ -1,0 +1,16 @@
+# build artifacts
+/build/
+*.o
+*.so
+*.a
+*.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+*.shm
+*.raw
+*.wav
+
+# local runtime / config
+*.local.json
+.env
