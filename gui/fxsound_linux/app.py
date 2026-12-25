@@ -7,15 +7,19 @@ through shared memory (state.shm), so they apply on the next audio block.
 """
 from __future__ import annotations
 
+import os
+import socket
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QLinearGradient, QPainter, QPalette, QPen
+from PySide6.QtCore import QObject, QRectF, QSocketNotifier, Qt, QTimer, Signal
+from PySide6.QtGui import (QAction, QColor, QIcon, QKeySequence, QLinearGradient, QPainter,
+                           QPainterPath, QPalette, QPen, QPixmap)
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout,
                                QHBoxLayout, QInputDialog, QLabel, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox,
-                               QPushButton, QSizePolicy, QSlider, QVBoxLayout, QWidget)
+                               QPushButton, QSizePolicy, QSlider, QSystemTrayIcon,
+                               QVBoxLayout, QWidget)
 
 from . import config as cfg
 from .engine_ctl import Controller, engine_status
@@ -156,11 +160,194 @@ class SpectrumWidget(QWidget):
         p.end()
 
 
+TRAY_STATE_COLORS = {"on": "#35d07f", "bypass": "#ffb347", "off": "#e2574c"}
+TRAY_TIPS = {
+    "on": "FxSound for Linux — Enhanced (system-wide)",
+    "bypass": "FxSound for Linux — Bypassed (engine still running)",
+    "off": "FxSound for Linux — Engine stopped",
+}
+
+
+def make_tray_pixmap(state: str, size: int) -> QPixmap:
+    """Draw the tray icon for a state: equalizer bars + status dot.
+
+    Small sizes (<= 26 px, what panels actually show) use a simplified three-bar
+    glyph so the shapes stay crisp; larger sizes get the full badge artwork.
+    """
+    pm = QPixmap(size, size)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    s = float(size)
+    if state == "on":
+        c_top, c_bottom = QColor("#9fe3ff"), QColor("#2f9ee6")
+    elif state == "bypass":
+        c_top, c_bottom = QColor("#b7c8d9"), QColor("#62788c")
+    else:
+        c_top, c_bottom = QColor("#93a0ae"), QColor("#6b7785")
+    dot_color = QColor(TRAY_STATE_COLORS.get(state, TRAY_STATE_COLORS["off"]))
+
+    if size <= 26:
+        bars = [0.52, 0.92, 0.68]
+        n = len(bars)
+        pad = s * 0.07
+        bw = s * 0.16
+        gap = s * 0.055
+        base = s * 0.93
+        maxh = s * 0.80
+        for i, v in enumerate(bars):
+            x = pad + i * (bw + gap)
+            h = max(s * 0.10, maxh * v)
+            r = QRectF(x, base - h, bw, h)
+            g = QLinearGradient(r.topLeft(), r.bottomLeft())
+            g.setColorAt(0.0, c_top)
+            g.setColorAt(1.0, c_bottom)
+            p.setPen(Qt.NoPen)
+            p.setBrush(g)
+            p.drawRoundedRect(r, bw * 0.4, bw * 0.4)
+        d = s * 0.42
+        cx = s - d * 0.55
+        cy = s - d * 0.55
+        p.setPen(QPen(QColor("#0d131a"), max(1.0, s * 0.06)))
+        p.setBrush(dot_color)
+        p.drawEllipse(QRectF(cx - d / 2, cy - d / 2, d, d))
+        p.end()
+        return pm
+
+    m = s * 0.06
+    bg = QPainterPath()
+    bg.addRoundedRect(QRectF(m, m, s - 2 * m, s - 2 * m), s * 0.22, s * 0.22)
+    p.fillPath(bg, QColor("#18232f"))
+    p.setPen(QPen(QColor("#3a4b5e"), max(1.0, s * 0.03)))
+    p.setBrush(Qt.NoBrush)
+    p.drawPath(bg)
+    bars = [0.34, 0.58, 0.78, 0.52, 0.92, 0.66]
+    n = len(bars)
+    pad = s * 0.20
+    area = s - 2 * pad
+    bw = area / (n * 1.7)
+    gap = (area - n * bw) / max(n - 1, 1)
+    base = s * 0.72
+    maxh = s * 0.46
+    for i, v in enumerate(bars):
+        x = pad + i * (bw + gap)
+        h = max(s * 0.06, maxh * v)
+        r = QRectF(x, base - h, bw, h)
+        g = QLinearGradient(r.topLeft(), r.bottomLeft())
+        g.setColorAt(0.0, c_top)
+        g.setColorAt(1.0, c_bottom)
+        p.setPen(Qt.NoPen)
+        p.setBrush(g)
+        p.drawRoundedRect(r, bw * 0.35, bw * 0.35)
+    d = s * 0.30
+    cx, cy = s - m - d * 0.55, s - m - d * 0.55
+    p.setPen(QPen(QColor("#101820"), max(1.0, s * 0.04)))
+    p.setBrush(dot_color)
+    p.drawEllipse(QRectF(cx - d / 2, cy - d / 2, d, d))
+    p.end()
+    return pm
+
+
+def make_tray_icon(state: str) -> QIcon:
+    icon = QIcon()
+    for sz in (22, 24, 32, 48, 64):
+        icon.addPixmap(make_tray_pixmap(state, sz))
+    return icon
+
+
+def notify_existing_instance(sock_path: Path, message: bytes = b"show\n") -> bool:
+    """Ask a running GUI instance to raise its window (single-instance)."""
+    try:
+        if not Path(sock_path).exists():
+            return False
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(0.6)
+        s.connect(str(sock_path))
+        s.sendall(message)
+        s.close()
+        return True
+    except OSError:
+        return False
+
+
+class InstanceServer(QObject):
+    """Unix-socket listener so a second launch raises the existing window."""
+
+    def __init__(self, sock_path: Path, callback, parent=None):
+        super().__init__(parent)
+        self.path = Path(sock_path)
+        self.callback = callback
+        self._sock = None
+        self._notifier = None
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                self.path.unlink()
+            except OSError:
+                pass
+            srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            srv.bind(str(self.path))
+            srv.listen(4)
+            srv.setblocking(False)
+            self._sock = srv
+            self._notifier = QSocketNotifier(srv.fileno(), QSocketNotifier.Read, self)
+            self._notifier.activated.connect(self._on_activated)
+        except OSError:
+            self.close()
+
+    def _on_activated(self, *_args):
+        if not self._sock:
+            return
+        try:
+            conn, _ = self._sock.accept()
+        except OSError:
+            return
+        try:
+            conn.settimeout(0.2)
+            try:
+                conn.recv(64)
+            except OSError:
+                pass
+        finally:
+            conn.close()
+        if os.environ.get("FXSOUND_DEBUG") == "1":
+            print("fxdebug: instance socket activation", flush=True)
+        if self.callback:
+            self.callback()
+
+    def close(self):
+        if self._notifier is not None:
+            try:
+                self._notifier.setEnabled(False)
+                self._notifier.deleteLater()
+            except Exception:
+                pass
+            self._notifier = None
+        if self._sock is not None:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+            self._sock = None
+        try:
+            if self.path.exists():
+                self.path.unlink()
+        except OSError:
+            pass
+
+
 class MainWindow(QMainWindow):
     def __init__(self, controller: Controller):
         super().__init__()
         self.ctl = controller
         self._updating = False
+        self._force_quit = False
+        self._tray_notice_shown = False
+        self._last_enhanced = False
+        self._last_running = False
+        self._tray_state = None
+        self._tray_icon_painted = None
+        self._tray_menu_sig = None
         self.setWindowTitle(APP_TITLE)
         self.resize(1120, 700)
         self.setMinimumSize(960, 640)
@@ -169,6 +356,7 @@ class MainWindow(QMainWindow):
             self.setWindowIcon(QIcon(str(icon_path)))
         self._build_menu()
         self._build_ui()
+        self._setup_tray()
         self._load_settings_into_ui()
         self._refresh_presets()
         self._refresh_engine_status()
@@ -192,9 +380,13 @@ class MainWindow(QMainWindow):
         act_export.triggered.connect(self._export_preset)
         m_file.addAction(act_export)
         m_file.addSeparator()
+        act_hide = QAction("Hide to tray", self)
+        act_hide.setShortcut(QKeySequence("Ctrl+W"))
+        act_hide.triggered.connect(self._hide_to_tray)
+        m_file.addAction(act_hide)
         act_quit = QAction("Quit (leave engine running)", self)
         act_quit.setShortcut(QKeySequence("Ctrl+Q"))
-        act_quit.triggered.connect(self.close)
+        act_quit.triggered.connect(self._quit_keep_engine)
         m_file.addAction(act_quit)
         act_quit_off = QAction("Disable FxSound && Quit", self)
         act_quit_off.triggered.connect(self._disable_and_quit)
@@ -405,6 +597,190 @@ class MainWindow(QMainWindow):
         lbl.setObjectName("section")
         return lbl
 
+    # ------------------------------------------------------------- system tray
+    def _setup_tray(self):
+        self.tray_menu = self._build_tray_menu()
+        self.tray_icon = None
+        if os.environ.get("FXSOUND_NO_TRAY") == "1":
+            return
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        tray = QSystemTrayIcon(self)
+        tray.setContextMenu(self.tray_menu)
+        tray.activated.connect(self._on_tray_activated)
+        self.tray_icon = tray
+        self._refresh_tray_menu()
+        self._update_tray_icon()
+        tray.show()
+
+    def _build_tray_menu(self) -> QMenu:
+        menu = QMenu(self)
+        self.tray_status_action = QAction("FxSound", menu)
+        self.tray_status_action.setEnabled(False)
+        menu.addAction(self.tray_status_action)
+        menu.addSeparator()
+
+        act = QAction("Open FxSound", menu)
+        act.triggered.connect(lambda checked=False: self._show_from_tray())
+        menu.addAction(act)
+
+        self.tray_power_action = QAction("Enhancement on (power)", menu)
+        self.tray_power_action.setCheckable(True)
+        self.tray_power_action.setChecked(bool(self.ctl.settings.get("power", True)))
+        self.tray_power_action.triggered.connect(lambda checked=False: self._tray_toggle_power())
+        menu.addAction(self.tray_power_action)
+
+        self.tray_presets_menu = menu.addMenu("Presets")
+        self.tray_reset_eq_action = QAction("Reset EQ", menu)
+        self.tray_reset_eq_action.triggered.connect(lambda checked=False: self._tray_reset_eq())
+        menu.addAction(self.tray_reset_eq_action)
+        menu.addSeparator()
+
+        act = QAction("Start engine", menu)
+        act.triggered.connect(lambda checked=False: self._engine_start(silent=True))
+        menu.addAction(act)
+        act = QAction("Restart engine", menu)
+        act.triggered.connect(lambda checked=False: self._engine_restart())
+        menu.addAction(act)
+        act = QAction("Stop engine (disable system-wide)", menu)
+        act.triggered.connect(lambda checked=False: self._engine_stop())
+        menu.addAction(act)
+        menu.addSeparator()
+
+        self.tray_close_tray_action = QAction("Close button hides to tray", menu)
+        self.tray_close_tray_action.setCheckable(True)
+        self.tray_close_tray_action.setChecked(bool(self.ctl.settings.get("close_to_tray", True)))
+        self.tray_close_tray_action.triggered.connect(lambda checked=False: self._tray_set_close_to_tray())
+        menu.addAction(self.tray_close_tray_action)
+        menu.addSeparator()
+
+        act = QAction("Quit (keep engine running)", menu)
+        act.triggered.connect(lambda checked=False: self._quit_keep_engine())
+        menu.addAction(act)
+        act = QAction("Disable FxSound && Quit", menu)
+        act.triggered.connect(lambda checked=False: self._disable_and_quit())
+        menu.addAction(act)
+        return menu
+
+    def _refresh_tray_menu(self):
+        menu = getattr(self, "tray_menu", None)
+        if menu is None:
+            return
+        enhanced, running = self._last_enhanced, self._last_running
+        if not running:
+            status = "FxSound: Engine stopped"
+        elif enhanced:
+            status = "FxSound: Enhanced · system-wide"
+        else:
+            status = "FxSound: Bypassed (engine running)"
+        self.tray_status_action.setText(status)
+        power = bool(self.ctl.settings.get("power", True))
+        self.tray_power_action.blockSignals(True)
+        self.tray_power_action.setChecked(power)
+        self.tray_power_action.blockSignals(False)
+        self.tray_close_tray_action.blockSignals(True)
+        self.tray_close_tray_action.setChecked(bool(self.ctl.settings.get("close_to_tray", True)))
+        self.tray_close_tray_action.blockSignals(False)
+
+        groups = self.ctl.all_presets()
+        current = self.ctl.settings.get("preset", "")
+        modified = bool(self.ctl.settings.get("modified"))
+        sig = (current, modified,
+               tuple((g, tuple(p.name for p in items)) for g, items in groups.items()))
+        if sig == self._tray_menu_sig:
+            return
+        self._tray_menu_sig = sig
+        presets_menu = self.tray_presets_menu
+        presets_menu.clear()
+        titles = {"builtin": "Built-in", "bonus": "Bonus Presets", "user": "User Presets"}
+        for gname in ("builtin", "bonus", "user"):
+            items = groups.get(gname, [])
+            if not items:
+                continue
+            hdr = QAction(titles[gname].upper(), presets_menu)
+            hdr.setEnabled(False)
+            presets_menu.addAction(hdr)
+            for p in items:
+                label = p.name + (" *" if (p.name == current and modified) else "")
+                act = QAction(label, presets_menu)
+                act.setCheckable(True)
+                act.setChecked(p.name == current)
+                act.setData(p.name)
+                act.triggered.connect(lambda checked=False, n=p.name: self._tray_select_preset(n))
+                presets_menu.addAction(act)
+
+    def _update_tray_icon(self):
+        state = "off" if not self._last_running else ("on" if self._last_enhanced else "bypass")
+        self._tray_state = state
+        tray = getattr(self, "tray_icon", None)
+        if tray is None:
+            return
+        if self._tray_icon_painted != state:
+            self._tray_icon_painted = state
+            tray.setIcon(make_tray_icon(state))
+        tray.setToolTip(TRAY_TIPS.get(state, TRAY_TIPS["off"]))
+
+    def _on_tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            self._show_from_tray()
+
+    def _show_from_tray(self):
+        if os.environ.get("FXSOUND_DEBUG") == "1":
+            print("fxdebug: _show_from_tray visible before", self.isVisible(), flush=True)
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        if os.environ.get("FXSOUND_DEBUG") == "1":
+            print("fxdebug: _show_from_tray visible after", self.isVisible(), flush=True)
+
+    def _hide_to_tray(self):
+        if getattr(self, "tray_icon", None) is not None:
+            self.hide()
+        else:
+            self.showMinimized()
+
+    def _tray_toggle_power(self):
+        want = bool(self.tray_power_action.isChecked())
+        if self.power_btn.isChecked() != want:
+            self.power_btn.setChecked(want)  # runs _on_power_toggle
+        else:
+            self.ctl.set_power(want)
+            if want and not engine_status().get("running"):
+                self._engine_start(silent=True)
+            else:
+                self._refresh_engine_status()
+        self._refresh_tray_menu()
+
+    def _tray_select_preset(self, name: str):
+        if self.ctl.select_preset(name):
+            self._load_settings_into_ui()
+            self._refresh_presets()
+            self._refresh_tray_menu()
+
+    def _tray_reset_eq(self):
+        self.ctl.reset_eq()
+        self._load_settings_into_ui()
+        self._refresh_tray_menu()
+
+    def _tray_set_close_to_tray(self):
+        self.ctl.settings["close_to_tray"] = bool(self.tray_close_tray_action.isChecked())
+        self.ctl.save()
+        self._refresh_tray_menu()
+
+    def _quit_keep_engine(self):
+        self._force_quit = True
+        try:
+            self.ctl.save()
+        except Exception:
+            pass
+        if getattr(self, "tray_icon", None) is not None:
+            try:
+                self.tray_icon.hide()
+            except Exception:
+                pass
+        self.close()
+        QApplication.instance().quit()
+
     # ------------------------------------------------------------- data sync
     def _load_settings_into_ui(self):
         s = self.ctl.settings
@@ -428,6 +804,7 @@ class MainWindow(QMainWindow):
                 self.eq_freq_labels[b].setText(self._fmt_freq(f))
         finally:
             self._updating = False
+        self._refresh_tray_menu()
 
     @staticmethod
     def _fmt_freq(f):
@@ -461,6 +838,7 @@ class MainWindow(QMainWindow):
                         self.preset_list.setCurrentItem(it)
         finally:
             self._updating = False
+        self._refresh_tray_menu()
 
     def _on_preset_selected(self, current, previous):
         if self._updating or current is None:
@@ -483,6 +861,7 @@ class MainWindow(QMainWindow):
             if not st["running"]:
                 self._engine_start(silent=True)
         self._refresh_engine_status()
+        self._refresh_tray_menu()
 
     def _on_effect_changed(self, idx, value):
         if self._updating:
@@ -516,6 +895,7 @@ class MainWindow(QMainWindow):
             if it.data(Qt.UserRole) == cur:
                 it.setText(cur + " *")
                 break
+        self._refresh_tray_menu()
 
     def _on_preset_tab_changed(self):
         pass
@@ -607,6 +987,10 @@ class MainWindow(QMainWindow):
             self.status_pill.setProperty("state", "off")
         self.status_pill.style().unpolish(self.status_pill)
         self.status_pill.style().polish(self.status_pill)
+        self._last_enhanced = bool(enhanced)
+        self._last_running = bool(running)
+        self._refresh_tray_menu()
+        self._update_tray_icon()
 
     def _engine_start(self, silent=False):
         self.status_pill.setText("Starting engine…")
@@ -642,7 +1026,21 @@ class MainWindow(QMainWindow):
         self._refresh_engine_status()
 
     def _disable_and_quit(self):
-        self._engine_stop()
+        try:
+            self.ctl.stop_engine()
+        except Exception:
+            pass
+        self._force_quit = True
+        try:
+            self.ctl.save()
+        except Exception:
+            pass
+        if getattr(self, "tray_icon", None) is not None:
+            try:
+                self.tray_icon.hide()
+            except Exception:
+                pass
+        self._refresh_engine_status()
         self.close()
         QApplication.instance().quit()
 
@@ -687,6 +1085,21 @@ class MainWindow(QMainWindow):
             self.ctl.save()
         except Exception:
             pass
+        tray = getattr(self, "tray_icon", None)
+        if (not self._force_quit and tray is not None
+                and bool(self.ctl.settings.get("close_to_tray", True))):
+            event.ignore()
+            self.hide()
+            if not self._tray_notice_shown:
+                self._tray_notice_shown = True
+                try:
+                    if tray.supportsMessages():
+                        msg = ("Still running in the system tray — your audio stays enhanced."
+                               if self._last_running else "Still running in the system tray.")
+                        tray.showMessage(APP_TITLE, msg, QSystemTrayIcon.Information, 4000)
+                except Exception:
+                    pass
+            return
         event.accept()
 
     def showEvent(self, event):
@@ -700,15 +1113,24 @@ def main(argv=None) -> int:
     parser.add_argument("--config-dir", help="override config directory")
     parser.add_argument("--shm", help="override shared-memory state file")
     parser.add_argument("--no-engine", action="store_true", help="do not auto-start the engine")
+    parser.add_argument("--no-tray", action="store_true", help="disable the system tray icon")
     parser.add_argument("--version", action="store_true", help="print version and exit")
     args, qt_args = parser.parse_known_args(argv)
     if args.version:
         print("fxsound-linux 0.1.0")
         return 0
+    if args.no_tray:
+        os.environ["FXSOUND_NO_TRAY"] = "1"
     if args.config_dir:
-        import os
         os.environ["FXSOUND_CONFIG_DIR"] = args.config_dir
         cfg.settings_path = lambda: Path(args.config_dir) / "settings.json"
+    sock_path = None
+    if not args.config_dir and not args.shm and os.environ.get("FXSOUND_NO_TRAY") != "1":
+        rt = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/fxsound-linux-{os.getuid()}"
+        sock_path = Path(rt) / "fxsound-linux" / "gui.sock"
+        if notify_existing_instance(sock_path):
+            print("FxSound for Linux is already running — showing its window.")
+            return 0
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName(APP_TITLE)
     app.setDesktopFileName("fxsound-linux")
@@ -721,6 +1143,12 @@ def main(argv=None) -> int:
         return 1
     win = MainWindow(ctl)
     win.show()
+    instance_server = None
+    if sock_path is not None:
+        instance_server = InstanceServer(sock_path, win._show_from_tray, parent=win)
+        app.aboutToQuit.connect(instance_server.close)
+    if win.tray_icon is not None:
+        app.setQuitOnLastWindowClosed(False)
     if not args.no_engine:
         QTimer.singleShot(60, lambda: win._engine_start(silent=True))
     rc = app.exec()

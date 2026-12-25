@@ -39,6 +39,7 @@ def default_state() -> dict:
     return {
         "version": 1,
         "power": True,              # True = processing on (bypass off)
+        "close_to_tray": True,      # window close button hides to the tray
         "preset": name,
         "modified": False,
         "effects": [round(float(v), 4) for v in effects],
@@ -64,7 +65,7 @@ def normalize_state(state: dict) -> dict:
     out = copy.deepcopy(base)
     if not isinstance(state, dict):
         return out
-    for k in ("power", "preset", "modified", "master_gain", "balance", "filter_q",
+    for k in ("power", "close_to_tray", "preset", "modified", "master_gain", "balance", "filter_q",
               "volume_leveling", "normalization", "music_mode", "headphone"):
         if k in state:
             out[k] = state[k]
@@ -90,6 +91,7 @@ def normalize_state(state: dict) -> dict:
             "gains": [max(-12.0, min(12.0, float(g))) for g in gains],
         }
     out["power"] = bool(out["power"])
+    out["close_to_tray"] = bool(out.get("close_to_tray", True))
     out["master_gain"] = max(-20.0, min(20.0, float(out["master_gain"])))
     out["balance"] = max(-20.0, min(20.0, float(out["balance"])))
     out["filter_q"] = max(1.0, min(3.0, float(out["filter_q"])))

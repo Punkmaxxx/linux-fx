@@ -8,6 +8,7 @@ import os
 import struct
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -16,7 +17,8 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "gui"))
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtGui import QCloseEvent  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon  # noqa: E402
 
 from fxsound_linux import app as appmod  # noqa: E402
 from fxsound_linux.engine_ctl import Controller  # noqa: E402
@@ -33,6 +35,10 @@ class TestGui(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.td = Path(self.tmp.name)
+        self._old_no_tray = os.environ.get("FXSOUND_NO_TRAY")
+        self._old_engine_mode = os.environ.get("FXSOUND_ENGINE_MODE")
+        os.environ["FXSOUND_NO_TRAY"] = "1"
+        os.environ["FXSOUND_ENGINE_MODE"] = "direct"
         os.environ["FXSOUND_CONFIG_DIR"] = str(self.td / "cfg")
         os.environ["FXSOUND_SHM"] = str(self.td / "state.shm")
         self.ctl = Controller(config_directory=self.td / "cfg", shm_path=self.td / "state.shm")
@@ -47,6 +53,12 @@ class TestGui(unittest.TestCase):
             self.app.processEvents()
             self.ctl.close()
         finally:
+            for key, old in (("FXSOUND_NO_TRAY", self._old_no_tray),
+                             ("FXSOUND_ENGINE_MODE", self._old_engine_mode)):
+                if old is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = old
             self.tmp.cleanup()
 
     def _shm(self) -> FxSharedState:
@@ -156,6 +168,241 @@ class TestGui(unittest.TestCase):
         raw = (self.td / "state.shm").read_bytes()
         self.assertEqual(struct.unpack_from("<I", raw, 0)[0], 0x4658534C)
         self.assertEqual(len(raw), 416)
+
+
+    # ------------------------------------------------------------------ tray
+    def _fake_tray(self):
+        class FakeTray:
+            def __init__(self):
+                self.icon = None
+                self.tip = None
+                self.messages = []
+                self.hidden = False
+                self.shown = False
+
+            def setIcon(self, icon):
+                self.icon = icon
+
+            def setToolTip(self, tip):
+                self.tip = tip
+
+            def supportsMessages(self):
+                return True
+
+            def showMessage(self, *args):
+                self.messages.append(args)
+
+            def hide(self):
+                self.hidden = True
+
+            def show(self):
+                self.shown = True
+
+            def setContextMenu(self, menu):
+                self.menu = menu
+
+        return FakeTray()
+
+    def _tray_preset_actions(self):
+        return [a for a in self.win.tray_presets_menu.actions() if a.isCheckable()]
+
+    def test_tray_menu_structure(self):
+        menu = self.win.tray_menu
+        self.assertIsNotNone(menu)
+        self.assertFalse(self.win.tray_status_action.isEnabled())
+        self.assertIn("FxSound:", self.win.tray_status_action.text())
+        self.assertTrue(self.win.tray_power_action.isCheckable())
+        self.assertTrue(self.win.tray_power_action.isChecked())
+        self.assertTrue(self.win.tray_close_tray_action.isCheckable())
+        self.assertTrue(self.win.tray_close_tray_action.isChecked())
+        acts = self._tray_preset_actions()
+        self.assertGreaterEqual(len(acts), 31)  # 12 builtin + 19 bonus
+        names = {a.data() for a in acts}
+        self.assertIn("General", names)
+        self.assertIn("Music", names)
+        current = [a for a in acts if a.data() == "General"]
+        self.assertTrue(current and current[0].isChecked())
+        # headers are disabled
+        disabled = [a.text() for a in self.win.tray_presets_menu.actions() if not a.isEnabled()]
+        # headers for non-empty groups only (no user presets in a fresh config)
+        self.assertEqual(disabled, ["BUILT-IN", "BONUS PRESETS"])
+
+    def test_tray_select_preset(self):
+        act = [a for a in self._tray_preset_actions() if a.data() == "Voice"][0]
+        act.trigger()
+        self.app.processEvents()
+        self.assertEqual(self.ctl.settings["preset"], "Voice")
+        self.assertFalse(self.ctl.settings["modified"])
+        p = {x.name: x for x in load_builtin_presets()}["Voice"]
+        self.assertAlmostEqual(self.ctl.settings["effects"][0], p.effects[0], places=3)
+        self.assertLess(abs(self.win.fx_sliders[0].value() / 1000.0 - p.effects[0]), 0.002)
+        # submenu was rebuilt and the new preset is checked
+        current = [a for a in self._tray_preset_actions() if a.isChecked()]
+        self.assertEqual([a.data() for a in current], ["Voice"])
+
+    def test_tray_power_action_toggle(self):
+        # off: no engine start involved
+        self.win.tray_power_action.trigger()
+        self.app.processEvents()
+        self.assertFalse(self.ctl.settings["power"])
+        self.assertEqual(self._shm().bypass, 1)
+        self.assertFalse(self.win.power_btn.isChecked())
+        self.assertFalse(self.win.tray_power_action.isChecked())
+        # on: fake engine status so nothing real is started
+        old_engine_status = appmod.engine_status
+        old_start = self.win._engine_start
+        appmod.engine_status = lambda: {"running": True}
+        self.win._engine_start = lambda silent=False: True
+        try:
+            self.win.tray_power_action.trigger()
+            self.app.processEvents()
+        finally:
+            appmod.engine_status = old_engine_status
+            self.win._engine_start = old_start
+        self.assertTrue(self.ctl.settings["power"])
+        self.assertEqual(self._shm().bypass, 0)
+        self.assertTrue(self.win.power_btn.isChecked())
+        self.assertTrue(self.win.tray_power_action.isChecked())
+
+    def test_tray_status_and_icon_follow_state(self):
+        win = self.win
+        fake = self._fake_tray()
+        win.tray_icon = fake
+        old_engine_status = appmod.engine_status
+        appmod.engine_status = lambda: {"running": True}
+        try:
+            win._set_status(True, True)
+            self.assertEqual(win._tray_state, "on")
+            self.assertIn("Enhanced", win.tray_status_action.text())
+            self.assertIn("Enhanced", fake.tip)
+            self.assertIsNotNone(fake.icon)
+            icon_on = fake.icon
+
+            win._set_status(False, True)
+            self.assertEqual(win._tray_state, "bypass")
+            self.assertIn("Bypassed", win.tray_status_action.text())
+            self.assertIn("Bypassed", fake.tip)
+            icon_bypass = fake.icon
+            self.assertFalse(icon_on.isNull() or icon_bypass.isNull())
+
+            win._set_status(False, False)
+            self.assertEqual(win._tray_state, "off")
+            self.assertIn("Engine stopped", win.tray_status_action.text())
+            self.assertIn("Engine stopped", fake.tip)
+            self.assertIsNotNone(fake.icon)
+            # back to on -> icon repainted again
+            prev = fake.icon
+            win._set_status(True, True)
+            self.assertIsNot(fake.icon, prev)
+        finally:
+            appmod.engine_status = old_engine_status
+
+    def test_tray_reset_eq(self):
+        self.win.eq_sliders[0].setValue(60)
+        self.assertAlmostEqual(self.ctl.settings["eq"]["gains"][0], 6.0, places=2)
+        self.win.tray_reset_eq_action.trigger()
+        self.app.processEvents()
+        self.assertTrue(all(abs(g) < 1e-6 for g in self.ctl.settings["eq"]["gains"]))
+        self.assertEqual(self.win.eq_sliders[0].value(), 0)
+
+    def test_tray_close_to_tray_setting(self):
+        self.assertTrue(self.ctl.settings["close_to_tray"])
+        self.win.tray_close_tray_action.trigger()
+        self.app.processEvents()
+        self.assertFalse(self.ctl.settings["close_to_tray"])
+        self.assertFalse(self.win.tray_close_tray_action.isChecked())
+        self.win.tray_close_tray_action.trigger()
+        self.app.processEvents()
+        self.assertTrue(self.ctl.settings["close_to_tray"])
+        self.assertTrue(self.win.tray_close_tray_action.isChecked())
+
+    def test_close_hides_to_tray(self):
+        win = self.win
+        fake = self._fake_tray()
+        win.tray_icon = fake
+        win.show()
+        self.app.processEvents()
+        self.assertTrue(win.isVisible())
+        ev = QCloseEvent()
+        win.closeEvent(ev)
+        self.assertFalse(ev.isAccepted())
+        self.assertFalse(win.isVisible())
+        self.assertEqual(len(fake.messages), 1)  # one-time notification
+        self.assertTrue(win._tray_notice_shown)
+        # second close: no duplicate notification
+        win.show()
+        ev2 = QCloseEvent()
+        win.closeEvent(ev2)
+        self.assertFalse(ev2.isAccepted())
+        self.assertEqual(len(fake.messages), 1)
+        # explicit quit path accepts close
+        win._force_quit = True
+        ev3 = QCloseEvent()
+        win.closeEvent(ev3)
+        self.assertTrue(ev3.isAccepted())
+
+    def test_close_without_tray_accepts(self):
+        win = self.win
+        self.assertIsNone(win.tray_icon)
+        ev = QCloseEvent()
+        win.closeEvent(ev)
+        self.assertTrue(ev.isAccepted())
+
+    def test_close_to_tray_disabled_quits(self):
+        win = self.win
+        fake = self._fake_tray()
+        win.tray_icon = fake
+        win.ctl.settings["close_to_tray"] = False
+        ev = QCloseEvent()
+        win.closeEvent(ev)
+        self.assertTrue(ev.isAccepted())
+        self.assertEqual(fake.messages, [])
+
+    def test_show_from_tray_and_activation(self):
+        win = self.win
+        win.hide()
+        self.app.processEvents()
+        self.assertFalse(win.isVisible())
+        win._show_from_tray()
+        self.app.processEvents()
+        self.assertTrue(win.isVisible())
+        win.hide()
+        win._on_tray_activated(QSystemTrayIcon.DoubleClick)
+        self.app.processEvents()
+        self.assertTrue(win.isVisible())
+
+    def test_tray_icon_art(self):
+        self.assertFalse(appmod.make_tray_icon("on").isNull())
+        for state in ("on", "bypass", "off"):
+            pm = appmod.make_tray_pixmap(state, 32)
+            self.assertFalse(pm.isNull())
+            self.assertEqual(pm.width(), 32)
+            self.assertIn(state, appmod.TRAY_TIPS)
+        # status dot colors differ between states
+        def dot_color(state):
+            img = appmod.make_tray_pixmap(state, 64).toImage()
+            return img.pixelColor(64 - 10, 64 - 10).name()
+        self.assertEqual(dot_color("on"), "#35d07f")
+        self.assertEqual(dot_color("bypass"), "#ffb347")
+        self.assertEqual(dot_color("off"), "#e2574c")
+
+    def test_instance_server_socket(self):
+        sock_dir = Path(tempfile.mkdtemp(prefix="fx", dir=str(self.td)))
+        sock_path = sock_dir / "gui.sock"
+        hits = []
+        srv = appmod.InstanceServer(sock_path, lambda: hits.append(1))
+        try:
+            self.assertTrue(sock_path.exists())
+            self.assertTrue(appmod.notify_existing_instance(sock_path))
+            deadline = time.time() + 1.5
+            while time.time() < deadline and not hits:
+                self.app.processEvents()
+                time.sleep(0.01)
+            self.assertEqual(len(hits), 1)
+        finally:
+            srv.close()
+        self.assertFalse(sock_path.exists())
+        self.assertFalse(appmod.notify_existing_instance(sock_path))
 
 
 if __name__ == "__main__":

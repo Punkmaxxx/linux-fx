@@ -59,9 +59,59 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   `libfxsound_ladspa.so` under `~/.local/lib/fxsound-linux`, icons (256/128/64/
   48/32), desktop entry, config + systemd unit; `--uninstall` removes files but
   keeps settings/presets. Verified installed GUI/CLI/systemd flow live.
-* **GUI tests** (`tests/test_gui.py`, 10 tests offscreen): sliders ↔ settings ↔
+* **System tray icon + single instance** (`gui/fxsound_linux/app.py`):
+  - `QSystemTrayIcon` is created only when `QSystemTrayIcon.isSystemTrayAvailable()`
+    (True on GNOME with `ubuntu-appindicators` / StatusNotifierWatcher; False on
+    Qt's offscreen platform, so tests set `FXSOUND_NO_TRAY=1`; the tray menu is
+    still built so it can be tested headlessly).
+  - Tray icon states on/bypass/off → green/amber/red dot; sizes <= 26 px use a
+    simplified 3-bar glyph (crisp at 22 px panel size), 32/48/64 use the rounded
+    badge artwork; tooltip = "Enhanced (system-wide)" / "Bypassed (engine still
+    running)" / "Engine stopped"; icon is repainted only when state changes.
+    Preview image: `docs/tray-icons.png` (README).
+  - Tray menu (`_build_tray_menu` / `_refresh_tray_menu`, presets submenu cached
+    by signature): status line, Open FxSound, Enhancement on (power), Presets ▸
+    (Built-in / Bonus Presets / User Presets, current checked, `*` when
+    modified), Reset EQ, Start / Restart / Stop engine, "Close button hides to
+    tray" (persisted as `close_to_tray` in settings.json, default true), Quit
+    (keep engine running), Disable FxSound && Quit. Window and tray states stay
+    in sync via `_set_status`, `_refresh_presets`, `_mark_modified`,
+    `_on_power_toggle`, `_set_status` → `_update_tray_icon`.
+  - `closeEvent`: with a tray and `close_to_tray` true, ignores the close, hides
+    the window and shows a one-time tray notification per session; explicit
+    quit paths (`_quit_keep_engine`, `_disable_and_quit`) set `_force_quit` and
+    accept the close. Without a tray (or with `--no-tray`) closing quits as
+    before (engine keeps running). `app.setQuitOnLastWindowClosed(False)` when a
+    tray exists so hiding the window doesn't end the app.
+  - Single instance: stdlib AF_UNIX server (`InstanceServer` + `QSocketNotifier`)
+    at `$XDG_RUNTIME_DIR/fxsound-linux/gui.sock`; a second launch connects, sends
+    "show\n", prints "already running — showing its window" and exits 0; the
+    running instance calls `_show_from_tray()` (showNormal/raise/activateWindow).
+    Disabled for `--config-dir`, `--shm`, `--no-tray` (parallel tests/configs).
+    Stale socket from SIGKILL is unlinked at next bind; cleaned on aboutToQuit.
+    PySide6.QtNetwork is NOT installed in this environment → raw `socket` +
+    `QSocketNotifier`.
+  - `--no-tray` sets `FXSOUND_NO_TRAY=1`; `FXSOUND_DEBUG=1` prints instance
+    socket / show-from-tray debug lines.
+  - Live verification under `xvfb-run` + the real session bus (helper
+    `build/tray_live_test.py`, local/ignored): tray registers as
+    `:1.x@/StatusNotifierItem` with Id "FxSound for Linux", ToolTip state text,
+    IconPixmap (5 sizes) and a DBusMenu at `/MenuBar` (GetLayout signature is
+    `iias` = parent, depth, property names — not `ii`; call via busctl `GetLayout
+    iias 0 10 0`) containing Open FxSound / power / Presets (General, Music, Bass
+    Boost… all 31) / Reset EQ / Start/Restart/Stop engine / Close button hides to
+    tray / Quit / Disable FxSound; sending WM_DELETE_WINDOW hides the main window
+    (IsUnMapped), process stays alive, engine stays active, tray item stays
+    registered; relaunching raises the hidden window (IsViewable) and the second
+    process exits 0. Note under Xvfb there are two windows titled "FxSound for
+    Linux": a 1x1 helper (0x...9, always unmapped) and the real 1120x700 window
+    — pick the one containing "1120x700" when checking map state.
+* **GUI tests** (`tests/test_gui.py`, 22 tests offscreen): sliders ↔ settings ↔
   shm, preset selection, EQ reset/toggle, user preset save/delete, spectrum
-  feedback, status pill. Caught and fixed a real bug: `Controller.sync_to_shm`
+  feedback, status pill, tray menu/presets/power/reset, tray status/icon/tooltip
+  state, close-to-tray (fake tray + QCloseEvent), no-tray close, hide/show from
+  tray, tray icon art (dot colors), single-instance AF_UNIX socket round trip.
+  Caught and fixed a real bug: `Controller.sync_to_shm`
   must translate `power` → `bypass` (`bypass = not power`); before the fix the
   GUI power button updated settings.json but never bypassed the plugin.
 * **Tests**: `python3 tests/test_pipeline.py` → 7 tests (one live PipeWire

@@ -23,6 +23,12 @@ PySide6 6.10). Works on any modern PipeWire desktop (GNOME, KDE, etc.).
   TV, Transcription) + **19 bonus presets**, parsed from the original `.fac`
   files. Save/import/export user presets (`.fac`), delete user presets.
 * **Power button** = processing on / bit-exact bypass.
+* **System tray icon** — closing the window hides to the tray and keeps the
+  engine running; the panel icon carries a status dot (green enhanced, amber
+  bypassed, red engine stopped) and its menu gives quick access: **Open
+  FxSound**, power toggle, all presets, **Reset EQ**, engine start/restart/stop,
+  a "Close button hides to tray" toggle and quit options. Launching the app
+  again while hidden raises the existing window (single instance).
 * **Live spectrum + L/R peak meter** fed back from the engine (~25 Hz).
 * **System-wide**: every app (browser, VLC, games, …) is routed through the
   filter automatically by WirePlumber while the engine is running. No audio
@@ -136,7 +142,48 @@ and docs; per-user settings still live in `~/.config/fxsound-linux`. Depends on
   .fac…` for exporting.
 * Menu **Engine**: start/restart/stop engine, open config folder. **Help →
   About / Credits**.
-* Shortcuts: `Ctrl+S` save preset, `Ctrl+Q` quit.
+* Shortcuts: `Ctrl+S` save preset, `Ctrl+W` hide to tray, `Ctrl+Q` quit.
+
+### System tray
+
+Closing the window (X) hides FxSound to the system tray instead of quitting, so
+the tray icon stays visible as a reminder that the engine is still active, and
+the tray menu is the quick way back into the app:
+
+```
+FxSound: Enhanced · system-wide
+────────────────────────────────
+Open FxSound
+✓ Enhancement on (power)
+Presets ▸            (Built-in / Bonus / User, current preset checked)
+Reset EQ
+────────────────────────────────
+Start engine / Restart engine / Stop engine (disable system-wide)
+────────────────────────────────
+✓ Close button hides to tray
+────────────────────────────────
+Quit (keep engine running)
+Disable FxSound && Quit
+```
+
+![Tray icon states](docs/tray-icons.png)
+
+Status dot: **green** = enhanced system-wide, **amber** = bypassed (engine still
+running), **red** = engine stopped. The icon is drawn crisply at panel sizes
+(22 px simplified three-bar glyph) and in full detail for larger trays; the
+tooltip repeats the state. Closing to tray shows a one-time notification.
+Double-click / trigger activation opens the window where the desktop supports
+it; on GNOME the tray menu is the primary interaction (Ubuntu's
+`ubuntu-appindicators` extension is enabled by default — on other GNOME installs
+enable an AppIndicator/StatusNotifier extension; KDE, XFCE and Cinnamon support
+StatusNotifierItem natively).
+
+Explicit quit paths: **File → Quit** or tray **Quit (keep engine running)**
+close the GUI but leave the engine service running; **Disable FxSound && Quit**
+stops the engine first. `fxsound-linux --no-tray` disables the tray for one run
+(closing then quits, leaving the engine running); `--no-engine` skips
+auto-starting the engine. Launching `fxsound-linux` while the window is hidden
+in the tray raises the existing window instead of starting a second copy.
 
 ## CLI
 
@@ -164,7 +211,7 @@ make -j$(nproc) all       # build/libfxsound_ladspa.so
 make tests                # + build/engine_test, build/ladspa_probe
 ./build/engine_test       # synthetic-tone verification of the DSP engine
 python3 tests/test_pipeline.py   # 7 tests: shm, presets, LADSPA probe metrics, controller, live PipeWire routing
-QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 10 tests: offscreen GUI widget/state/shm behaviour
+QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 22 tests: GUI widget/state/shm, tray menu, close-to-tray, single-instance socket
 make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.1.0_all.deb
 ```
 
