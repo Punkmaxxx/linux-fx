@@ -41,6 +41,14 @@ class TestGui(unittest.TestCase):
         os.environ["FXSOUND_ENGINE_MODE"] = "direct"
         os.environ["FXSOUND_CONFIG_DIR"] = str(self.td / "cfg")
         os.environ["FXSOUND_SHM"] = str(self.td / "state.shm")
+        # Never touch a real engine from GUI tests: pretend the engine is
+        # running and make ensure_engine a no-op (a previous version let the
+        # power toggle spawn a real direct-mode pipewire that outlived the test).
+        self._orig_engine_status = appmod.engine_status
+        self._orig_ensure_engine = Controller.ensure_engine
+        appmod.engine_status = lambda: {"running": True, "mode": "direct",
+                                        "service_active": True, "node": {"capture_id": 1}}
+        Controller.ensure_engine = lambda self_ctl: True
         self.ctl = Controller(config_directory=self.td / "cfg", shm_path=self.td / "state.shm")
         self.win = appmod.MainWindow(self.ctl)
         self.win.show()
@@ -53,6 +61,8 @@ class TestGui(unittest.TestCase):
             self.app.processEvents()
             self.ctl.close()
         finally:
+            appmod.engine_status = self._orig_engine_status
+            Controller.ensure_engine = self._orig_ensure_engine
             for key, old in (("FXSOUND_NO_TRAY", self._old_no_tray),
                              ("FXSOUND_ENGINE_MODE", self._old_engine_mode)):
                 if old is None:
@@ -168,6 +178,27 @@ class TestGui(unittest.TestCase):
         raw = (self.td / "state.shm").read_bytes()
         self.assertEqual(struct.unpack_from("<I", raw, 0)[0], 0x4658534C)
         self.assertEqual(len(raw), 416)
+
+
+    def test_preset_search_filter(self):
+        win = self.win
+        all_acts = win._tray_preset_actions() if hasattr(win, "_tray_preset_actions") else None
+        win.preset_search.setText("voice")
+        self.app.processEvents()
+        names = [win.preset_list.item(i).data(Qt.UserRole) for i in range(win.preset_list.count())
+                 if win.preset_list.item(i).data(Qt.UserRole)]
+        self.assertIn("Voice", names)
+        self.assertTrue(all("voice" in n.lower() for n in names))
+        win.preset_search.setText("zzzz-no-such-preset")
+        self.app.processEvents()
+        self.assertEqual(win.preset_list.count(), 0)
+        win.preset_search.setText("")
+        self.app.processEvents()
+        names = [win.preset_list.item(i).data(Qt.UserRole) for i in range(win.preset_list.count())
+                 if win.preset_list.item(i).data(Qt.UserRole)]
+        self.assertIn("General", names)
+        self.assertIn("Music", names)
+        self.assertGreaterEqual(len(names), 31)
 
 
     # ------------------------------------------------------------------ tray

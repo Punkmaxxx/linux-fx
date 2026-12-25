@@ -106,11 +106,36 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
     process exits 0. Note under Xvfb there are two windows titled "FxSound for
     Linux": a 1x1 helper (0x...9, always unmapped) and the real 1120x700 window
     — pick the one containing "1120x700" when checking map state.
-* **GUI tests** (`tests/test_gui.py`, 22 tests offscreen): sliders ↔ settings ↔
+* **UI modernization (compact redesign)** — `app.py` STYLE + `_build_ui`:
+  deeper palette (`#0f1319` window, `#151b23` cards, 12 px radii, 1 px borders),
+  Ubuntu Sans / Ubuntu Sans Mono typography (tabular value labels), translucent
+  state-coloured status pill, 40 px power button inside a compact gradient
+  header bar (subtitle shortened to "System-wide audio enhancer · PipeWire"),
+  default window 1040x540 (min 900x480, previously 1120x700/960x640). Layout:
+  two-column effects grid (Fidelity/Ambience/Surround left; Dynamic Boost/Bass
+  right, 22 px sliders, 30 px value column, 16 px gutter); EQ card header with
+  pill-style `EQ on` + compact Reset; `SpectrumWidget` flattened into a fixed
+  44 px strip inside the EQ card (10 rounded track+fill bars with peak caps,
+  brighter L/R meter block on the right, meter area reserved at the widget's
+  right edge so bars use the remaining width); new `EqSlider(QSlider)` subclass
+  draws a subtle 0 dB centre tick BEFORE `super().paintEvent` (so it never
+  looks like a minus glyph on the handle); vertical EQ sliders fixed 92 px;
+  preset sidebar 228 px with a `Filter presets…` QLineEdit (`_on_preset_filter_changed`
+  → `_refresh_presets` filters each group and hides empty groups), compact
+  single-row Save…/Import…/Delete buttons (`Delete` objectName `danger`, muted
+  red), per-pixel list scrolling, thin 6 px scrollbar QSS, selected row accent
+  background. Footer hint shortened / brighter. `docs/screenshot.png` refreshed
+  from offscreen capture (Music preset + synthetic spectrum + Enhanced state).
+  Tests still reference the same widget attributes (`power_btn`, `status_pill`,
+  `fx_sliders`, `fx_value_labels`, `eq_sliders`, `eq_gain_labels`,
+  `eq_freq_labels`, `eq_check`, `eq_reset_btn`, `preset_list`, `spectrum`,
+  `del_btn`) and `EqSlider` remains a `QSlider` for double-click-to-zero.
+* **GUI tests** (`tests/test_gui.py`, 23 tests offscreen): sliders ↔ settings ↔
   shm, preset selection, EQ reset/toggle, user preset save/delete, spectrum
   feedback, status pill, tray menu/presets/power/reset, tray status/icon/tooltip
   state, close-to-tray (fake tray + QCloseEvent), no-tray close, hide/show from
-  tray, tray icon art (dot colors), single-instance AF_UNIX socket round trip.
+  tray, tray icon art (dot colors), single-instance AF_UNIX socket round trip,
+  preset search filter (matching, no-match, cleared).
   Caught and fixed a real bug: `Controller.sync_to_shm`
   must translate `power` → `bypass` (`bypass = not power`); before the fix the
   GUI power button updated settings.json but never bypassed the plugin.

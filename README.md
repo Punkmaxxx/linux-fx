@@ -130,16 +130,21 @@ and docs; per-user settings still live in `~/.config/fxsound-linux`. Depends on
 
 ## GUI
 
-* Big power button (top left) — on: processing; off: bypass (audio still flows
-  through bit-exact, negligible latency).
+Compact dark UI (Ubuntu Sans typography, ~1040×540 default): header bar with the
+power toggle and status pill, effects and EQ+spectrum cards on the left, a
+preset sidebar with a live filter box on the right.
+
+* Power button (header, top left) — on: processing; off: bypass (audio still
+  flows through bit-exact, negligible latency).
 * FxSound-style sliders for Fidelity, Ambience, Surround, Dynamic Boost, Bass
   (0–10). Moving any slider marks the current preset with `*`.
-* Graphic EQ: 10 vertical sliders, `EQ on`, `Reset`, double-click a slider to
-  set it to 0 dB.
-* Live spectrum bars + L/R peak meter.
-* Presets list on the right: BUILT-IN, BONUS PRESETS, USER PRESETS (click to
-  apply), `Save…`, `Import…`, `Delete user preset`. `File → Export current as
-  .fac…` for exporting.
+* Graphic EQ: 10 vertical sliders with 0 dB centre ticks, `EQ on` toggle,
+  `Reset`, double-click a slider to set it to 0 dB. The live spectrum strip
+  (10 bars + L/R peak meters) is integrated at the top of the EQ card.
+* Presets list on the right with a **Filter presets…** search box, groups
+  BUILT-IN / BONUS PRESETS / USER PRESETS (click to apply), and a compact
+  `Save…` / `Import…` / `Delete` button row (`Delete` is muted red). `File →
+  Export current as .fac…` for exporting.
 * Menu **Engine**: start/restart/stop engine, open config folder. **Help →
   About / Credits**.
 * Shortcuts: `Ctrl+S` save preset, `Ctrl+W` hide to tray, `Ctrl+Q` quit.
@@ -211,7 +216,7 @@ make -j$(nproc) all       # build/libfxsound_ladspa.so
 make tests                # + build/engine_test, build/ladspa_probe
 ./build/engine_test       # synthetic-tone verification of the DSP engine
 python3 tests/test_pipeline.py   # 7 tests: shm, presets, LADSPA probe metrics, controller, live PipeWire routing
-QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 22 tests: GUI widget/state/shm, tray menu, close-to-tray, single-instance socket
+QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 23 tests: GUI widget/state/shm, preset filter, tray menu, close-to-tray, socket
 make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.1.0_all.deb
 ```
 

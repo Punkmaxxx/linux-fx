@@ -13,10 +13,10 @@ import sys
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRectF, QSocketNotifier, Qt, QTimer, Signal
-from PySide6.QtGui import (QAction, QColor, QIcon, QKeySequence, QLinearGradient, QPainter,
-                           QPainterPath, QPalette, QPen, QPixmap)
-from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QFrame, QGridLayout,
-                               QHBoxLayout, QInputDialog, QLabel, QListWidget,
+from PySide6.QtGui import (QAction, QColor, QFont, QIcon, QKeySequence, QLinearGradient,
+                           QPainter, QPainterPath, QPalette, QPen, QPixmap)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QFileDialog, QFrame,
+                               QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMainWindow, QMenu, QMessageBox,
                                QPushButton, QSizePolicy, QSlider, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
@@ -29,76 +29,156 @@ from .shm import EFFECT_NAMES
 APP_TITLE = "FxSound for Linux"
 
 STYLE = """
-QMainWindow, QWidget#root { background: #14171c; }
-QWidget { color: #e8ecf2; font-size: 13px; }
-QMenuBar { background: #1a1e25; color: #c9d3df; padding: 2px 6px; }
-QMenuBar::item:selected { background: #2a313c; }
-QMenu { background: #1d222a; border: 1px solid #2f3742; padding: 4px; }
-QMenu::item:selected { background: #2f3a47; }
-QFrame#card { background: #1b2027; border: 1px solid #262d37; border-radius: 10px; }
-QLabel#section { color: #8fa1b3; font-size: 11px; font-weight: 600; letter-spacing: 1px; }
-QLabel#title { font-size: 18px; font-weight: 700; color: #f2f5f9; }
-QLabel#subtitle { color: #7f8ea0; font-size: 11px; }
-QLabel#value { color: #9fd6ff; font-weight: 600; min-width: 34px; }
-QLabel#statusPill { background: #1f2a33; color: #7fe3b0; border-radius: 11px;
-                    padding: 3px 12px; font-size: 11px; font-weight: 600; }
-QLabel#statusPill[state="off"] { color: #b6c2cf; background: #232a33; }
-QLabel#statusPill[state="error"] { color: #ff9c8a; background: #33201e; }
+* { font-family: "Ubuntu Sans", "Ubuntu", "Noto Sans", "DejaVu Sans", sans-serif; }
+QMainWindow, QWidget#root { background: #0f1319; }
+QWidget { color: #e7ecf2; font-size: 12px; }
+QMenuBar { background: transparent; color: #93a2b4; padding: 1px 4px; font-size: 12px; }
+QMenuBar::item { padding: 2px 8px; border-radius: 4px; background: transparent; }
+QMenuBar::item:selected { background: #1d2530; color: #e7ecf2; }
+QMenu { background: #151b23; border: 1px solid #28323e; padding: 4px; }
+QMenu::item { padding: 5px 18px 5px 10px; border-radius: 5px; color: #cfd9e4; }
+QMenu::item:selected { background: #223142; color: #ffffff; }
+QMenu::separator { height: 1px; background: #232c37; margin: 4px 6px; }
+QFrame#header {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #1a2531, stop:1 #121821);
+    border: 1px solid #26323f; border-radius: 12px;
+}
+QFrame#card { background: #151b23; border: 1px solid #222c37; border-radius: 12px; }
+QLabel#section { color: #7d8ea3; font-size: 10px; font-weight: 700; letter-spacing: 1px; }
+QLabel#title { font-size: 15px; font-weight: 700; color: #f3f6fa; }
+QLabel#subtitle { color: #78889b; font-size: 10px; }
+QLabel#value { color: #8fd4ff; font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace;
+               font-size: 12px; font-weight: 600; }
+QLabel#freq { color: #7f90a4; font-size: 10px; }
+QLabel#fxName { color: #c4d0dd; font-size: 12px; }
+QLabel#statusPill {
+    background: rgba(53, 208, 127, 12%); color: #83efba;
+    border: 1px solid rgba(53, 208, 127, 32%); border-radius: 11px;
+    padding: 3px 12px; font-size: 11px; font-weight: 600;
+}
+QLabel#statusPill[state="off"] {
+    background: rgba(255, 179, 71, 10%); color: #f2c078;
+    border-color: rgba(255, 179, 71, 28%);
+}
+QLabel#statusPill[state="error"] {
+    background: rgba(226, 87, 76, 12%); color: #ff9f93;
+    border-color: rgba(226, 87, 76, 30%);
+}
 QPushButton#power {
-    background: #232a33; border: 2px solid #39434f; border-radius: 34px;
-    color: #8b99aa; font-size: 22px; font-weight: 700;
+    background: #1c2530; border: 2px solid #34414f; border-radius: 20px;
+    color: #8b99aa; font-size: 16px; font-weight: 700; padding: 0;
 }
+QPushButton#power:hover { border-color: #566a7e; color: #dbe7f2; }
 QPushButton#power:checked {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1f8f6a, stop:1 #27b884);
-    border: 2px solid #3fe0a4; color: #06231a;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #1f8f6a, stop:1 #28b985);
+    border: 2px solid #4fe3aa; color: #06231a;
 }
-QPushButton#power:hover { border-color: #5b6b7d; }
-QSlider::groove:horizontal { height: 6px; background: #262e38; border-radius: 3px; }
-QSlider::sub-page:horizontal { background: #2f9ee6; border-radius: 3px; }
+QPushButton#power:checked:hover { border-color: #8df5cc; }
+QSlider::groove:horizontal { height: 4px; background: #2a3441; border-radius: 2px; }
+QSlider::sub-page:horizontal {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2b8fe0, stop:1 #62d4fb);
+    border-radius: 2px;
+}
 QSlider::handle:horizontal {
-    background: #eaf6ff; width: 16px; height: 16px; margin: -5px 0; border-radius: 8px;
-    border: 2px solid #2f9ee6;
+    background: #f2f8ff; width: 14px; height: 14px; margin: -5px 0;
+    border-radius: 8px; border: 2px solid #5cc4f5;
 }
-QSlider::handle:horizontal:hover { background: #ffffff; }
-QSlider#eqSlider::groove:vertical { width: 6px; background: #262e38; border-radius: 3px; }
-QSlider#eqSlider::sub-page:vertical { background: #262e38; }
-QSlider#eqSlider::add-page:vertical { background: #2f9ee6; border-radius: 3px; }
+QSlider::handle:horizontal:hover { background: #ffffff; border-color: #94e0ff; }
+QSlider#eqSlider::groove:vertical { width: 5px; background: #28323f; border-radius: 3px; }
+QSlider#eqSlider::sub-page:vertical { background: #28323f; border-radius: 3px; }
+QSlider#eqSlider::add-page:vertical {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2a7fc4, stop:1 #4fbeec);
+    border-radius: 3px;
+}
 QSlider#eqSlider::handle:vertical {
-    background: #eaf6ff; height: 14px; width: 20px; margin: 0 -7px; border-radius: 6px;
-    border: 2px solid #2f9ee6;
+    background: #f2f8ff; height: 10px; width: 18px; margin: 0 -7px;
+    border-radius: 6px; border: 1px solid #63c7ff;
 }
-QListWidget { background: #1b2027; border: 1px solid #262d37; border-radius: 8px;
-              outline: none; padding: 4px; }
-QListWidget::item { padding: 5px 8px; border-radius: 5px; color: #cfd9e4; }
-QListWidget::item:selected { background: #273c50; color: #fff; }
-QListWidget::item:disabled { color: #5e6c7c; font-size: 10px; font-weight: 700;
-                             letter-spacing: 1px; padding-top: 8px; }
-QPushButton { background: #232b35; border: 1px solid #333d49; border-radius: 6px;
-              padding: 5px 12px; color: #d5dee8; }
-QPushButton:hover { background: #2c3642; }
-QPushButton:checked { background: #24425a; border-color: #2f9ee6; color: #eaf6ff; }
-QCheckBox { color: #cfd9e4; }
-QLabel#hint { color: #6e7c8c; font-size: 11px; }
+QListWidget { background: transparent; border: none; outline: none; padding: 0; font-size: 12px; }
+QListWidget::item { padding: 4px 8px; border-radius: 6px; color: #cfd9e4; }
+QListWidget::item:hover { background: #1c2530; }
+QListWidget::item:selected { background: #1f4a6b; color: #ffffff; }
+QListWidget::item:disabled { color: #67788c; font-size: 9px; font-weight: 700;
+                             letter-spacing: 1.2px; padding: 8px 4px 3px 4px; }
+QScrollBar:vertical { background: transparent; width: 6px; margin: 0; }
+QScrollBar::handle:vertical { background: #33404f; border-radius: 3px; min-height: 24px; }
+QScrollBar::handle:vertical:hover { background: #46576b; }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+QLineEdit {
+    background: #10151b; border: 1px solid #26313d; border-radius: 7px;
+    padding: 4px 8px; color: #e7ecf2; selection-background-color: #2f9ee6;
+    selection-color: #ffffff; font-size: 12px;
+}
+QLineEdit:focus { border-color: #2f9ee6; }
+QPushButton {
+    background: #1d2631; border: 1px solid #2c3845; border-radius: 7px;
+    padding: 4px 10px; color: #d5dee8; font-size: 12px;
+}
+QPushButton:hover { background: #25313e; border-color: #3a4959; }
+QPushButton:pressed { background: #18202a; }
+QPushButton#danger { color: #d9908a; }
+QPushButton#danger:hover { background: #32201f; border-color: #5a3330; color: #ffb3ab; }
+QCheckBox { color: #cfd9e4; font-size: 12px; spacing: 6px; }
+QCheckBox::indicator { width: 26px; height: 14px; border-radius: 7px;
+                       background: #27313d; border: 1px solid #374556; }
+QCheckBox::indicator:checked {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #2a8cdf, stop:1 #51c4f4);
+    border: 1px solid #63c7ff;
+}
+QCheckBox::indicator:disabled { background: #1e252e; border-color: #2a333f; }
+QLabel#hint { color: #7c8fa3; font-size: 10px; }
+QToolTip { background: #1a212b; color: #e7ecf2; border: 1px solid #2c3845; padding: 4px 6px; }
 """
 
 
 def load_app_style(app: QApplication):
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
+    app.setFont(QFont("Ubuntu Sans", 10))
     pal = QPalette()
-    pal.setColor(QPalette.Window, QColor("#14171c"))
-    pal.setColor(QPalette.Base, QColor("#1b2027"))
-    pal.setColor(QPalette.Text, QColor("#e8ecf2"))
-    pal.setColor(QPalette.WindowText, QColor("#e8ecf2"))
-    pal.setColor(QPalette.Button, QColor("#232b35"))
+    pal.setColor(QPalette.Window, QColor("#0f1319"))
+    pal.setColor(QPalette.Base, QColor("#151b23"))
+    pal.setColor(QPalette.Text, QColor("#e7ecf2"))
+    pal.setColor(QPalette.WindowText, QColor("#e7ecf2"))
+    pal.setColor(QPalette.Button, QColor("#1d2631"))
     pal.setColor(QPalette.ButtonText, QColor("#d5dee8"))
     pal.setColor(QPalette.Highlight, QColor("#2f9ee6"))
     pal.setColor(QPalette.HighlightedText, QColor("#ffffff"))
+    pal.setColor(QPalette.PlaceholderText, QColor("#5f7084"))
+    pal.setColor(QPalette.ToolTipBase, QColor("#1a212b"))
+    pal.setColor(QPalette.ToolTipText, QColor("#e7ecf2"))
     app.setPalette(pal)
 
 
+class EqSlider(QSlider):
+    """Vertical EQ slider with a subtle 0 dB centre tick overlay."""
+
+    def __init__(self, parent=None):
+        super().__init__(Qt.Vertical, parent)
+        self.setObjectName("eqSlider")
+        self.setRange(-120, 120)
+        self.setTickInterval(30)
+        self.setTickPosition(QSlider.NoTicks)
+        self.setFixedHeight(92)
+        self.setMinimumWidth(24)
+        self.setContextMenuPolicy(Qt.DefaultContextMenu)
+        self.setToolTip("dB (double-click to zero)")
+
+    def paintEvent(self, event):
+        # subtle 0 dB centre marker behind the groove/handle
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        cx = self.width() // 2
+        y = self.height() // 2
+        p.setPen(QPen(QColor("#3d4b5d"), 1))
+        p.drawLine(cx - 8, y, cx + 8, y)
+        p.end()
+        super().paintEvent(event)
+
+
 class SpectrumWidget(QWidget):
-    """10-band spectrum bars + peak meter from shared memory."""
+    """10-band spectrum bars + L/R peak meters from shared memory."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -106,7 +186,7 @@ class SpectrumWidget(QWidget):
         self.peaks = [0.0] * 10
         self.peak_l = 0.0
         self.peak_r = 0.0
-        self.setMinimumHeight(74)
+        self.setFixedHeight(44)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
     def set_feedback(self, fb):
@@ -126,39 +206,52 @@ class SpectrumWidget(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w, h = self.width(), self.height()
-        p.fillRect(0, 0, w, h, QColor("#1b2027"))
+        p.fillRect(0, 0, w, h, QColor("#151b23"))
+        meter_w = 86 if w > 320 else 0
+        bars_w = w - meter_w
         n = 10
-        gap = 6
-        bw = max(8.0, (w - 2 * gap * n) / n)
-        base_y = h - 8
-        max_h = h - 14
+        gap = 5.0
+        bw = max(4.0, (bars_w - gap * (n - 1)) / n)
+        base_y = h - 3.0
+        max_h = h - 8.0
         grad = QLinearGradient(0, base_y - max_h, 0, base_y)
         grad.setColorAt(0.0, QColor("#7fe0ff"))
         grad.setColorAt(0.55, QColor("#2f9ee6"))
-        grad.setColorAt(1.0, QColor("#1c4e78"))
+        grad.setColorAt(1.0, QColor("#1b4368"))
+        track = QColor("#1e2732")
         for i in range(n):
-            x = gap + i * (bw + gap)
-            vh = max(2.0, self.values[i] * max_h)
+            x = i * (bw + gap)
             p.setPen(Qt.NoPen)
+            p.setBrush(track)
+            p.drawRoundedRect(QRectF(x, base_y - max_h, bw, max_h), 2.5, 2.5)
+            vh = max(1.5, self.values[i] * max_h)
             p.setBrush(grad)
-            p.drawRoundedRect(int(x), int(base_y - vh), int(bw), int(vh), 2, 2)
+            p.drawRoundedRect(QRectF(x, base_y - vh, bw, vh), 2.5, 2.5)
             ph = self.peaks[i] * max_h
             if ph > 3:
-                p.setPen(QPen(QColor("#d7f4ff"), 2))
+                p.setPen(QPen(QColor("#d7f4ff"), 1.5))
                 p.drawLine(int(x), int(base_y - ph), int(x + bw), int(base_y - ph))
-        p.setPen(QColor("#7f8ea0"))
-        p.setFont(self.font())
-        p.drawText(8, h - 12, "L")
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#2f9ee6"))
-        p.drawRect(20, h - 20, int(min(1.0, self.peak_l) * 60), 6)
-        p.setPen(QColor("#7f8ea0"))
-        p.drawText(88, h - 12, "R")
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#2f9ee6"))
-        p.drawRect(100, h - 20, int(min(1.0, self.peak_r) * 60), 6)
+        if meter_w:
+            x0 = w - meter_w + 4
+            font = QFont(p.font())
+            font.setPointSizeF(7.5)
+            font.setBold(True)
+            p.setFont(font)
+            p.fillRect(QRectF(w - meter_w + 1, 6, 1, h - 12), QColor("#232d39"))
+            for idx, (lbl, val) in enumerate((("L", self.peak_l), ("R", self.peak_r))):
+                cy = h / 2 - 8 + idx * 16
+                p.setPen(QColor("#9fb0c4"))
+                p.drawText(QRectF(x0, cy - 6, 14, 12), Qt.AlignVCenter | Qt.AlignLeft, lbl)
+                tx = x0 + 16
+                tw = 58.0
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor("#26313e"))
+                p.drawRoundedRect(QRectF(tx, cy - 3, tw, 6), 3, 3)
+                fw = max(0.0, min(1.0, val)) * tw
+                if fw > 0.6:
+                    p.setBrush(QColor("#63d0ff"))
+                    p.drawRoundedRect(QRectF(tx, cy - 3, fw, 6), 3, 3)
         p.end()
-
 
 TRAY_STATE_COLORS = {"on": "#35d07f", "bypass": "#ffb347", "off": "#e2574c"}
 TRAY_TIPS = {
@@ -349,8 +442,8 @@ class MainWindow(QMainWindow):
         self._tray_icon_painted = None
         self._tray_menu_sig = None
         self.setWindowTitle(APP_TITLE)
-        self.resize(1120, 700)
-        self.setMinimumSize(960, 640)
+        self.resize(1040, 540)
+        self.setMinimumSize(900, 480)
         icon_path = Path(__file__).resolve().parent / "assets" / "fxsound-linux.png"
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))
@@ -418,25 +511,29 @@ class MainWindow(QMainWindow):
         root.setObjectName("root")
         self.setCentralWidget(root)
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(16, 12, 16, 12)
-        outer.setSpacing(10)
+        outer.setContentsMargins(12, 8, 12, 10)
+        outer.setSpacing(8)
 
-        # --- header row
-        header = QHBoxLayout()
-        header.setSpacing(12)
+        # --- compact header bar: power + title + status pill
+        header_frame = QFrame()
+        header_frame.setObjectName("header")
+        header = QHBoxLayout(header_frame)
+        header.setContentsMargins(12, 8, 12, 8)
+        header.setSpacing(10)
         self.power_btn = QPushButton("⏻")
         self.power_btn.setObjectName("power")
         self.power_btn.setCheckable(True)
-        self.power_btn.setFixedSize(68, 68)
+        self.power_btn.setFixedSize(40, 40)
         self.power_btn.setCursor(Qt.PointingHandCursor)
+        self.power_btn.setToolTip("Power: enable processing / bypass")
         self.power_btn.toggled.connect(self._on_power_toggle)
         header.addWidget(self.power_btn)
 
         title_col = QVBoxLayout()
-        title_col.setSpacing(1)
+        title_col.setSpacing(0)
         title = QLabel("FxSound for Linux")
         title.setObjectName("title")
-        subtitle = QLabel("Equalizer · Bass · Clarity · Surround · Dynamic Boost")
+        subtitle = QLabel("System-wide audio enhancer · PipeWire")
         subtitle.setObjectName("subtitle")
         title_col.addWidget(title)
         title_col.addWidget(subtitle)
@@ -446,107 +543,101 @@ class MainWindow(QMainWindow):
         self.status_pill = QLabel("Starting…")
         self.status_pill.setObjectName("statusPill")
         header.addWidget(self.status_pill)
-        outer.addLayout(header)
+        outer.addWidget(header_frame)
 
         # --- body: main column + presets column
         body = QHBoxLayout()
-        body.setSpacing(12)
+        body.setSpacing(10)
         outer.addLayout(body, 1)
 
         left = QVBoxLayout()
-        left.setSpacing(10)
+        left.setSpacing(8)
         body.addLayout(left, 1)
 
-        # --- effects card
+        # --- effects card (compact 2-column grid)
         fx_card = QFrame()
         fx_card.setObjectName("card")
         fx_lay = QVBoxLayout(fx_card)
-        fx_lay.setContentsMargins(14, 10, 14, 12)
-        fx_lay.setSpacing(8)
+        fx_lay.setContentsMargins(12, 9, 12, 10)
+        fx_lay.setSpacing(5)
         fx_lay.addWidget(self._section_label("EFFECTS"))
         grid = QGridLayout()
-        grid.setHorizontalSpacing(14)
-        grid.setVerticalSpacing(6)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(3)
         self.fx_sliders = []
         self.fx_value_labels = []
         for i, name in enumerate(EFFECT_NAMES):
             lbl = QLabel(name)
-            lbl.setMinimumWidth(106)
+            lbl.setObjectName("fxName")
+            lbl.setMinimumWidth(84)
             slider = QSlider(Qt.Horizontal)
             slider.setRange(0, 1000)
             slider.setSingleStep(10)
             slider.setPageStep(50)
+            slider.setFixedHeight(22)
+            slider.setMinimumWidth(110)
             slider.valueChanged.connect(lambda v, idx=i: self._on_effect_changed(idx, v))
             val = QLabel("0.0")
             val.setObjectName("value")
             val.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            row = i // 2
-            col = (i % 2) * 3
-            if i == 4:
-                row = 2
-                col = 0
-            grid.addWidget(lbl, row, col)
-            grid.addWidget(slider, row, col + 1)
-            grid.addWidget(val, row, col + 2)
+            val.setFixedWidth(30)
+            row = i if i < 3 else i - 3
+            base = 0 if i < 3 else 4
+            grid.addWidget(lbl, row, base)
+            grid.addWidget(slider, row, base + 1)
+            grid.addWidget(val, row, base + 2)
             self.fx_sliders.append(slider)
             self.fx_value_labels.append(val)
         grid.setColumnStretch(1, 1)
-        grid.setColumnStretch(4, 1)
+        grid.setColumnStretch(5, 1)
+        grid.setColumnMinimumWidth(3, 16)
+        grid.setColumnMinimumWidth(0, 84)
+        grid.setColumnMinimumWidth(4, 84)
         fx_lay.addLayout(grid)
         left.addWidget(fx_card)
 
-        # --- spectrum card
-        spec_card = QFrame()
-        spec_card.setObjectName("card")
-        spec_lay = QVBoxLayout(spec_card)
-        spec_lay.setContentsMargins(14, 8, 14, 8)
-        spec_lay.setSpacing(4)
-        spec_lay.addWidget(self._section_label("SPECTRUM"))
-        self.spectrum = SpectrumWidget()
-        spec_lay.addWidget(self.spectrum)
-        left.addWidget(spec_card)
-
-        # --- EQ card
+        # --- equalizer card with integrated spectrum strip
         eq_card = QFrame()
         eq_card.setObjectName("card")
         eq_lay = QVBoxLayout(eq_card)
-        eq_lay.setContentsMargins(14, 10, 14, 10)
-        eq_lay.setSpacing(6)
+        eq_lay.setContentsMargins(12, 8, 12, 6)
+        eq_lay.setSpacing(4)
         eq_head = QHBoxLayout()
+        eq_head.setSpacing(8)
         eq_head.addWidget(self._section_label("GRAPHIC EQUALIZER"))
         eq_head.addStretch(1)
         self.eq_check = QCheckBox("EQ on")
         self.eq_check.toggled.connect(self._on_eq_toggle)
         eq_head.addWidget(self.eq_check)
         self.eq_reset_btn = QPushButton("Reset")
+        self.eq_reset_btn.setFixedHeight(24)
+        self.eq_reset_btn.setToolTip("Reset all EQ bands to 0 dB")
         self.eq_reset_btn.clicked.connect(self._on_eq_reset)
         eq_head.addWidget(self.eq_reset_btn)
         eq_lay.addLayout(eq_head)
+
+        self.spectrum = SpectrumWidget()
+        eq_lay.addWidget(self.spectrum)
 
         self.eq_sliders = []
         self.eq_gain_labels = []
         self.eq_freq_labels = []
         eq_row = QHBoxLayout()
-        eq_row.setSpacing(4)
+        eq_row.setSpacing(2)
+        eq_row.setContentsMargins(0, 0, 0, 0)
         for b in range(10):
             col = QVBoxLayout()
-            col.setSpacing(2)
+            col.setSpacing(0)
             gl = QLabel("0")
             gl.setObjectName("value")
             gl.setAlignment(Qt.AlignCenter)
-            s = QSlider(Qt.Vertical)
-            s.setObjectName("eqSlider")
-            s.setRange(-120, 120)
-            s.setTickInterval(30)
-            s.setTickPosition(QSlider.NoTicks)
-            s.setMinimumHeight(120)
+            gl.setFixedHeight(15)
+            s = EqSlider()
             s.valueChanged.connect(lambda v, idx=b: self._on_eq_slider(idx, v))
-            s.setContextMenuPolicy(Qt.DefaultContextMenu)
-            s.setToolTip("dB (double-click to zero)")
             s.installEventFilter(self)
             fl = QLabel("62")
             fl.setAlignment(Qt.AlignCenter)
-            fl.setObjectName("hint")
+            fl.setObjectName("freq")
             col.addWidget(gl)
             col.addWidget(s, 0, Qt.AlignHCenter)
             col.addWidget(fl)
@@ -556,41 +647,55 @@ class MainWindow(QMainWindow):
             self.eq_freq_labels.append(fl)
         eq_lay.addLayout(eq_row)
         left.addWidget(eq_card)
-
-        hint = QLabel("System-wide processing via a PipeWire smart filter: apps play into the default output "
-                      "and WirePlumber routes them through FxSound automatically.")
-        hint.setObjectName("hint")
-        hint.setWordWrap(True)
-        left.addWidget(hint)
+        left.addStretch(1)
 
         # --- presets panel
         right = QVBoxLayout()
-        right.setSpacing(8)
+        right.setSpacing(0)
         body.addLayout(right)
         right_frame = QFrame()
         right_frame.setObjectName("card")
-        right_frame.setFixedWidth(250)
+        right_frame.setFixedWidth(228)
         rf_lay = QVBoxLayout(right_frame)
-        rf_lay.setContentsMargins(10, 10, 10, 10)
+        rf_lay.setContentsMargins(10, 9, 10, 10)
         rf_lay.setSpacing(6)
         rf_lay.addWidget(self._section_label("PRESETS"))
+        self.preset_search = QLineEdit()
+        self.preset_search.setPlaceholderText("Filter presets…")
+        self.preset_search.setClearButtonEnabled(True)
+        self.preset_search.setFixedHeight(26)
+        self.preset_search.textChanged.connect(self._on_preset_filter_changed)
+        rf_lay.addWidget(self.preset_search)
         self.preset_list = QListWidget()
         self.preset_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.preset_list.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.preset_list.setTextElideMode(Qt.ElideRight)
         self.preset_list.currentItemChanged.connect(self._on_preset_selected)
         rf_lay.addWidget(self.preset_list, 1)
         btns = QHBoxLayout()
+        btns.setSpacing(4)
         save_btn = QPushButton("Save…")
+        save_btn.setFixedHeight(25)
+        save_btn.setToolTip("Save the current settings as a user preset")
         save_btn.clicked.connect(self._save_preset)
         imp_btn = QPushButton("Import…")
+        imp_btn.setFixedHeight(25)
+        imp_btn.setToolTip("Import an FxSound .fac preset")
         imp_btn.clicked.connect(self._import_preset)
-        btns.addWidget(save_btn)
-        btns.addWidget(imp_btn)
-        rf_lay.addLayout(btns)
-        self.del_btn = QPushButton("Delete user preset")
+        self.del_btn = QPushButton("Delete")
+        self.del_btn.setObjectName("danger")
+        self.del_btn.setFixedHeight(25)
+        self.del_btn.setToolTip("Delete the selected user preset")
         self.del_btn.clicked.connect(self._delete_preset)
-        rf_lay.addWidget(self.del_btn)
+        btns.addWidget(save_btn, 1)
+        btns.addWidget(imp_btn, 1)
+        btns.addWidget(self.del_btn, 1)
+        rf_lay.addLayout(btns)
         right.addWidget(right_frame, 1)
+
+        hint = QLabel("Routed system-wide by WirePlumber's smart filter — apps play into your normal output.")
+        hint.setObjectName("hint")
+        outer.addWidget(hint)
 
     def _section_label(self, text):
         lbl = QLabel(text)
@@ -813,6 +918,9 @@ class MainWindow(QMainWindow):
             return f"{s}k"
         return f"{f:.0f}"
     # ------------------------------------------------------------ preset list
+    def _on_preset_filter_changed(self, *_args):
+        self._refresh_presets()
+
     def _refresh_presets(self):
         self._updating = True
         try:
@@ -820,8 +928,11 @@ class MainWindow(QMainWindow):
             groups = self.ctl.all_presets()
             titles = {"builtin": "BUILT-IN", "bonus": "BONUS PRESETS", "user": "USER PRESETS"}
             current = self.ctl.settings["preset"]
+            query = self.preset_search.text().strip().lower() if hasattr(self, "preset_search") else ""
             for gname in ("builtin", "bonus", "user"):
                 items = groups.get(gname, [])
+                if query:
+                    items = [p for p in items if query in p.name.lower()]
                 if not items:
                     continue
                 hdr = QListWidgetItem(titles[gname])
