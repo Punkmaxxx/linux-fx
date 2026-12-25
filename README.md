@@ -10,6 +10,8 @@ spectrum display).
 Target: **Ubuntu 26.04 LTS** (PipeWire 1.6, WirePlumber 0.5, Python 3.14,
 PySide6 6.10). Works on any modern PipeWire desktop (GNOME, KDE, etc.).
 
+![FxSound for Linux screenshot](docs/screenshot.png)
+
 ## Features
 
 * **5 FxSound effects** with FxSound semantics (0–10 sliders): Fidelity,
@@ -107,6 +109,18 @@ Options: `./install.sh --no-build`, `PREFIX=/some/prefix ./install.sh`.
 
 The GUI closing leaves the engine running (like FxSound); use **File → Disable
 FxSound & Quit** or **Engine → Stop engine** to disable system-wide processing.
+
+### System-wide `.deb` package
+
+```bash
+./packaging/build_deb.sh              # -> dist/linux-fx_0.1.0_all.deb (also: make deb)
+sudo apt install ./dist/linux-fx_0.1.0_all.deb   # or: ./packaging/build_deb.sh --install
+```
+
+The `.deb` installs the app read-only under `/opt/linux-fx`, wrappers
+`/usr/bin/fxsound-linux` and `/usr/bin/fxsound-linux-ctl`, icons, desktop entry
+and docs; per-user settings still live in `~/.config/fxsound-linux`. Depends on
+`python3`, `python3-pyside6.qtwidgets`, `pipewire-bin`, `wireplumber`.
 
 ## GUI
 

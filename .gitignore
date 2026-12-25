@@ -14,3 +14,7 @@ __pycache__/
 # local runtime / config
 *.local.json
 .env
+
+# packaging artifacts
+/dist/
+/packaging/.build/

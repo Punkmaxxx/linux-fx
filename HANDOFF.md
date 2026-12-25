@@ -44,6 +44,16 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   -c <conf>`), `systemctl --user` start/stop/status; direct detached-process
   fallback when systemd unavailable or when test env overrides are set
   (`FXSOUND_SHM`, `FXSOUND_FILTER_CONFIG`, `FXSOUND_ENGINE_MODE=direct`).
+* **Packaging**: `packaging/build_deb.sh` (VERSION 0.1.0) builds
+  `dist/linux-fx_0.1.0_all.deb` (~190 KB): payload under `/opt/linux-fx`
+  (package + plugin), wrappers `/usr/bin/fxsound-linux` /
+  `/usr/bin/fxsound-linux-ctl` (`PYTHONPATH=/opt/linux-fx/app`,
+  `FXSOUND_PLUGIN=/opt/linux-fx/libfxsound_ladspa.so`), icons, desktop entry
+  (`desktop-file-validate` OK), docs/copyright; `Depends: python3,
+  python3-pyside6.qtwidgets, pipewire-bin, wireplumber`; built + extracted +
+  ran CLI/engine/plugin-probe from the extracted tree OK. `make deb` wrapper;
+  `docs/screenshot.png` is the README screenshot (offscreen capture with live
+  engine). `packaging/.build/` and `dist/` git-ignored.
 * **Installer** (`install.sh`): builds, installs to `~/.local` (or PREFIX),
   launchers `fxsound-linux` / `fxsound-linux-ctl`, package +
   `libfxsound_ladspa.so` under `~/.local/lib/fxsound-linux`, icons (256/128/64/
@@ -60,7 +70,6 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
 
 ## Remaining / nice-to-have
 
-* Optional `.deb` packaging helper (not needed for per-user install).
 * Optional tray icon / autostart toggle; optional "restore previous default
   sink" logic is unnecessary now (smart filter).
 * Screenshot refresh for README (build/gui-*.png are local test shots).

@@ -13,7 +13,7 @@ VENDOR_CPP_SRCS := ptComSftDfx/ComsftwrCPP.cpp ptutil/COM/Com.cpp ptutil/COM/Com
 VENDOR_OBJS := build/obj/Comsftwr.o build/obj/ComsftwrCPP.o build/obj/Auralp32.o build/obj/Auralp.o build/obj/dly8p32.o build/obj/Dly8p.o build/obj/Lex16.o build/obj/Lex32.o build/obj/Maxi16.o build/obj/Maxi32.o build/obj/peq8p32.o build/obj/peq8p.o build/obj/Play16.o build/obj/Play32.o build/obj/Wide16.o build/obj/Wide32.o build/obj/Com.o build/obj/Comeprom.o build/obj/Comget.o build/obj/ComMem.o build/obj/Compass.o build/obj/Comread.o build/obj/Comwave.o build/obj/Comwrite.o build/obj/dfxpComm.o build/obj/dfxpEq.o build/obj/dfxpGet.o build/obj/dfxpInit.o build/obj/dfxpProcess.o build/obj/dfxpProcessClear.o build/obj/dfxpProcessInt.o build/obj/dfxpProcessReal.o build/obj/dfxpQnt.o build/obj/dfxpQuit.o build/obj/dfxpRegistryStandard.o build/obj/dfxpSession.o build/obj/dfxpSet.o build/obj/dfxpSpectrum.o build/obj/dfxpUniversal.o build/obj/dfxSharedUtil.o build/obj/BinauralSynGet.o build/obj/BinauralSynInit.o build/obj/BinauralSynProcess.o build/obj/BinauralSynSet.o build/obj/GraphicEqGet.o build/obj/GraphicEqInit.o build/obj/GraphicEqInitBands.o build/obj/GraphicEqInitSections.o build/obj/GraphicEqProcess.o build/obj/GraphicEqSet.o build/obj/spectrumGet.o build/obj/spectrumInit.o build/obj/spectrumMessageValues.o build/obj/spectrumProcess.o build/obj/spectrumReset.o build/obj/spectrumSet.o build/obj/SurroundSynInit.o build/obj/SurroundSynProcess.o build/obj/Fil12But.o build/obj/FiltCalcBiqd.o build/obj/FiltCalcFilterResponse.o build/obj/FiltRun.o build/obj/FiltbiqdSos.o build/obj/Filtpoly.o build/obj/Qnt.o build/obj/Qnt2But.o build/obj/QntitoBoostCut.o build/obj/Qntitol.o build/obj/Qntitor.o build/obj/Qntitor2.o build/obj/Qntrtoi.o build/obj/Qntrtol.o build/obj/Qntrtor.o build/obj/realSampleForceLegalValues.o build/obj/Sos.o build/obj/SosGet.o build/obj/SosProcess.o build/obj/SosSet.o build/obj/PwavConvert.o build/obj/MthBuffer.o build/obj/MthLinearRegression.o build/obj/MthRand.o build/obj/MthRegion.o build/obj/MthStat.o build/obj/MthTrig.o build/obj/MthUtil.o build/obj/MthWarp.o build/obj/Mthcrypt.o build/obj/Mthfreq.o build/obj/pstr.o build/obj/pstrArray.o build/obj/pstrArraySort.o build/obj/pstrCompare.o build/obj/pstrExtension.o build/obj/pstrHidden.o build/obj/pstrTimeDisplay.o build/obj/pstrURL.o build/obj/pstrUserLibraryFilename.o build/obj/pstrWide.o build/obj/pstrXML.o
 COMPAT_OBJS := build/obj/compat.o build/obj/compat_cpp.o
 
-.PHONY: all clean tests
+.PHONY: all clean tests deb
 all: build/libfxsound_ladspa.so
 build/obj:
 	mkdir -p build/obj
@@ -246,3 +246,9 @@ tests: build/engine_test build/ladspa_probe build/libfxsound_ladspa.so
 
 clean:
 	rm -rf build/obj build/libfxsound_ladspa.so build/engine_test build/ladspa_probe
+
+deb:
+	bash packaging/build_deb.sh
+
+test-pipeline:
+	/usr/bin/python3 tests/test_pipeline.py
