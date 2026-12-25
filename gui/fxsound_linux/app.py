@@ -160,7 +160,7 @@ class EqSlider(QSlider):
         self.setRange(-120, 120)
         self.setTickInterval(30)
         self.setTickPosition(QSlider.NoTicks)
-        self.setFixedHeight(92)
+        self.setFixedHeight(132)
         self.setMinimumWidth(24)
         self.setContextMenuPolicy(Qt.DefaultContextMenu)
         self.setToolTip("dB (double-click to zero)")
@@ -442,8 +442,8 @@ class MainWindow(QMainWindow):
         self._tray_icon_painted = None
         self._tray_menu_sig = None
         self.setWindowTitle(APP_TITLE)
-        self.resize(1040, 540)
-        self.setMinimumSize(900, 480)
+        self.resize(1040, 520)
+        self.setMinimumSize(900, 500)
         icon_path = Path(__file__).resolve().parent / "assets" / "fxsound-linux.png"
         if icon_path.exists():
             self.setWindowIcon(QIcon(str(icon_path)))

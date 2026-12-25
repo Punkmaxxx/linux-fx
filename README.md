@@ -130,7 +130,7 @@ and docs; per-user settings still live in `~/.config/fxsound-linux`. Depends on
 
 ## GUI
 
-Compact dark UI (Ubuntu Sans typography, ~1040×540 default): header bar with the
+Compact dark UI (Ubuntu Sans typography, ~1040×520 default): header bar with the
 power toggle and status pill, effects and EQ+spectrum cards on the left, a
 preset sidebar with a live filter box on the right.
 
