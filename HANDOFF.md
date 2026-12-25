@@ -2,33 +2,71 @@
 
 ## Current state (2026-12-24)
 
-Working and verified:
+Finished and verified end-to-end on this machine (Ubuntu 26.04, PipeWire 1.6.2,
+WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
 
-* FxSound DSP engine compiled natively on Linux (`make all tests`, 100 vendor
-  translation units + `compat/` shims + `engine/fx_dsp.cpp`).
-* `build/engine_test`: bypass is bit-exact; neutral 1 kHz ≈ −0.3 dB, THD −66 dB;
-  EQ +6 dB → +5.7 dB at target band; Bass +12 dB @ 80 Hz; Fidelity +7.7 dB @
-  6 kHz; Dynamic Boost +11.3 dB on quiet signal / limits loud (has a ~6 s
-  adaptive level estimator); master gain −6 dB; 44.1 kHz switch.
-* LADSPA plugin (`build/libfxsound_ladspa.so`) loaded by PipeWire
-  `libpipewire-module-filter-chain` (`build/fx-test.conf` creates the
-  `fxsound_capture` sink + `fxsound_output`). Verified with
-  `tests/ladspa_probe.cpp`: same measurements through dlopen/instantiate/run,
-  spectrum + peak feedback to shared memory works.
-* Shared-memory state (`engine/fx_shm.h` ↔ `gui/fxsound_linux/shm.py`, 416 B,
-  seqlock), writes from Python are picked up live by the plugin.
-* Presets: `.fac` parser + serializer, 12 builtin + 19 bonus presets from
-  fxsound-app; `preset_to_appl_eq` mirrors FxSound interpolation behavior.
+* **DSP engine** (`vendor/fxsound-dsp/` + `compat/` + `engine/fx_dsp.cpp`):
+  FxSound DSP compiled natively; `build/engine_test` all checks pass (bypass
+  bit-exact, neutral ≈ −0.3 dB, THD, EQ +6 dB → +5.7 dB, Bass +12 dB @ 80 Hz,
+  Fidelity +7.7 dB @ 6 kHz, Dynamic Boost lift/limit with adaptive warm-up,
+  master gain, 44.1 kHz switch).
+* **LADSPA plugin** (`build/libfxsound_ladspa.so`): loaded by
+  `libpipewire-module-filter-chain`; reads live state from shared memory,
+  publishes 10-band spectrum/peaks/frames back; passthrough when no state.
+* **Smart-filter routing**: filter-chain capture node has `filter.smart = true`
+  + `media.class = Audio/Sink` (node `fxsound_capture`); playback stream node
+  `fxsound_capture_out` (`node.passive = true`). WirePlumber then inserts the
+  filter automatically between app streams and the default output and relinks
+  when the output device changes; verified live with `pw-play` (frames count
+  increases, peaks present) and after stopping the engine audio goes straight
+  to hardware. **No default-sink switching is needed** (the earlier plan to
+  `wpctl set-default fxsound_capture` is obsolete — filter-chain nodes have
+  `object.register=false` / `node.link-group`, WirePlumber ignores them as
+  default targets, and setting the default to it crashed before the smart
+  filter mechanism was found).
+* **Shared memory**: `engine/fx_shm.h` ↔ `gui/fxsound_linux/shm.py` (416 B,
+  seqlock; magic/version now written by Python `write()`).
+* **Presets**: `.fac` parse/serialize; 12 builtin + 19 bonus presets; user
+  presets in `~/.config/fxsound-linux/presets/`; import/export via GUI.
+* **GUI** (`gui/fxsound_linux/app.py`, PySide6): FxSound-style window; power
+  button, 5 effect sliders, spectrum widget, 10-band EQ (double-click zero,
+  Reset, EQ on/off), preset list with groups + save/import/delete, menus
+  (Export .fac, engine start/stop/restart, config folder, About), status pill
+  ("Enhanced · system-wide" / "Bypassed" / "Engine stopped"), auto-starts the
+  engine 60 ms after showing. Verified offscreen with real systemd service:
+  status pill correct, live pw-play frames/peaks updated, engine stopped clean.
+* **CLI** (`gui/fxsound_linux/cli.py`): `status [--json]`, `power`, `preset
+  list|set|save|delete`, `effect`, `eq`, `eq-on/off/reset`, `engine
+  start|stop|restart|status`; tested against installed package.
+* **Service control** (`gui/fxsound_linux/engine_ctl.py`): generates
+  `~/.config/fxsound-linux/filter-chain.conf` and
+  `~/.config/systemd/user/fxsound-engine.service` (ExecStart `/usr/bin/pipewire
+  -c <conf>`), `systemctl --user` start/stop/status; direct detached-process
+  fallback when systemd unavailable or when test env overrides are set
+  (`FXSOUND_SHM`, `FXSOUND_FILTER_CONFIG`, `FXSOUND_ENGINE_MODE=direct`).
+* **Installer** (`install.sh`): builds, installs to `~/.local` (or PREFIX),
+  launchers `fxsound-linux` / `fxsound-linux-ctl`, package +
+  `libfxsound_ladspa.so` under `~/.local/lib/fxsound-linux`, icons (256/128/64/
+  48/32), desktop entry, config + systemd unit; `--uninstall` removes files but
+  keeps settings/presets. Verified installed GUI/CLI/systemd flow live.
+* **Tests**: `python3 tests/test_pipeline.py` → POST-FIX pending re-check:
+  7 tests (shm layout/roundtrip, preset parsing/save, LADSPA probe metrics via
+  dlopen, Controller state machine, live PipeWire routing). `./build/engine_test`
+  all pass. Build via `make -j all tests`.
+* **Icon generator**: `scripts/gen_icon.py` (offscreen Qt) writes
+  `gui/fxsound_linux/assets/fxsound-linux{,-128,-64,-48,-32}.png`.
+* **Docs**: README rewritten for final architecture/usage. Repo
+  `github.com/Punkmaxxx/linux-fx` public, branch main.
 
-In progress / next:
+## Remaining / nice-to-have
 
-1. PySide6 GUI (`gui/fxsound_linux/app.py`) — FxSound-style window.
-2. Engine service control + default-sink switching (`engine_ctl.py`,
-   systemd user unit, filter-chain config generation).
-3. Live PipeWire routing test (`pw-play` → `fxsound_capture` → plugin → real
-   sink) and feedback-loop check when `fxsound_capture` is the default sink.
-4. Installer (`install.sh`), desktop entry, icon, `.deb` packaging helper.
-5. `tests/test_pipeline.py` runner.
+* Optional `.deb` packaging helper (not needed for per-user install).
+* Optional tray icon / autostart toggle; optional "restore previous default
+  sink" logic is unnecessary now (smart filter).
+* Screenshot refresh for README (build/gui-*.png are local test shots).
+* `install.sh` assumes `~/.local/bin` on PATH for desktop entry Exec; desktop
+  entry uses the absolute installed path so it works regardless.
+* Do not leave a test engine running: `fxsound-linux-ctl engine stop`.
 
 ## Notes / pitfalls found while porting
 
@@ -40,12 +78,34 @@ In progress / next:
 * `dfxpUniversalModifySamples` takes `short*` but with `bps=32` treats the
   buffer as float32 stereo interleaved; it copies in→out then processes in place.
 * Dynamic Boost (`DfxDsp` effect 3 / Maximizer) adapts its gain boost to recent
-  input level; allow ~6 s of signal before measuring steady-state gain.
+  input level; allow ~8 s of signal before measuring steady-state gain.
 * Spectrum engine requires exactly `DFXP_SPECTRUM_NUM_BANDS` (=10) values;
   passing 16 prints a NOT_OKAY diagnostic (and pollutes logs).
-* Plugin `run()` gets fresh port pointers each call; never write past
-  `SampleCount` in the connected port buffers.
+* **LADSPA_Descriptor ABI**: PipeWire's bundled `ladspa.h` includes
+  `void *ImplementationData;` after `PortRangeHints`, before `instantiate`.
+  Omitting it shifts every function pointer (SPA calls `connect_port` as
+  `instantiate` and `run` receives the descriptor pointer → SIGSEGV in
+  `ladspa_run` inside the pipewire process). Both `engine/fx_ladspa.cpp` and
+  `tests/ladspa_probe.cpp` now have the slot.
 * PipeWire filter-chain: `pipewire -c <conf>` needs an absolute config path.
+* PipeWire's `object.register = false` + `node.link-group` on filter-chain
+  nodes are why WirePlumber ignores them as default sink/stream targets; use
+  WirePlumber smart filters (`filter.smart = true` in `capture.props`) instead.
+  Do not put `filter.smart` on `playback.props`/add `filter.smart.name` in
+  capture.props — that crashed pipewire at startup during experiments (v2).
 * PipeWire state shm path: `$FXSOUND_SHM`, else
   `$XDG_RUNTIME_DIR/fxsound-linux/state.shm`, else `/tmp/fxsound-linux-<uid>/state.shm`
   (same logic in plugin and Python).
+* `SharedStateWriter.write()` must write magic/version every time (fields
+  written slice from bypass onward don't include bytes 0–8; without this the
+  file had magic 0 and the plugin treated state as absent → passthrough).
+* `execute_code` kernel caches imported modules and env vars across calls;
+  for shm tests run a fresh `/usr/bin/python3` in terminal, and always
+  `unset FXSOUND_*` before install/real runs (install.sh also unsets them).
+* Qt button-slot pitfall (from other projects): don't connect `clicked` to
+  slots with optional positional args; our lambdas capture index explicitly.
+* Systemd user unit is installed but **not enabled** at login; GUI starts it on
+  demand. `~/.local/state/wireplumber/default-nodes` may contain a stale
+  `default.configured.audio.sink.0=fxsound_capture` from earlier experiments —
+  harmless (Speaker remains primary runtime default); clean it via wireplumber
+  if desired.

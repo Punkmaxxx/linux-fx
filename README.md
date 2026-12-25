@@ -3,26 +3,49 @@
 A Linux/Ubuntu port of [FxSound](https://www.fxsound.com/) — the free, open-source
 volume/bass booster and audio enhancer — built on **FxSound's own open-source DSP
 engine** (`fxsound2/fxsound-app`, AGPL-3.0), wired into **PipeWire** as a
-system-wide virtual output device, with a PySide6 desktop UI that follows the
-FxSound layout (power switch, 5 effect sliders, 10-band graphic EQ, factory
-presets).
+system-wide audio enhancer, with a PySide6 desktop UI that follows the FxSound
+layout (power switch, 5 effect sliders, 10-band graphic EQ, factory presets,
+spectrum display).
 
 Target: **Ubuntu 26.04 LTS** (PipeWire 1.6, WirePlumber 0.5, Python 3.14,
 PySide6 6.10). Works on any modern PipeWire desktop (GNOME, KDE, etc.).
 
+## Features
+
+* **5 FxSound effects** with FxSound semantics (0–10 sliders): Fidelity,
+  Ambience, Surround, Dynamic Boost, Bass.
+* **10-band graphic EQ** (‑12 … +12 dB, per-preset band frequencies, on/off,
+  reset, double-click a slider to zero it).
+* **All 12 factory presets** (General, Music, Voice, Volume Boost, Gaming,
+  Classic Processing, Light Processing, Bass Boost, Streaming Video, Movies,
+  TV, Transcription) + **19 bonus presets**, parsed from the original `.fac`
+  files. Save/import/export user presets (`.fac`), delete user presets.
+* **Power button** = processing on / bit-exact bypass.
+* **Live spectrum + L/R peak meter** fed back from the engine (~25 Hz).
+* **System-wide**: every app (browser, VLC, games, …) is routed through the
+  filter automatically by WirePlumber while the engine is running. No audio
+  server restart, no default-sink fiddling, no per-app config.
+* **CLI** (`fxsound-linux-ctl`) for scripting/power/preset/effect/EQ/engine.
+* Runs as a normal per-user install (`~/.local`) with a systemd **user**
+  service; engine starts on demand when the GUI/CLI needs it.
+
 ## How it works
 
 ```
-Apps ──► [ FxSound Output ]  (PipeWire Audio/Sink "fxsound_capture")
-              │
-              ▼
-     libfxsound_ladspa.so   LADSPA plugin loaded by libpipewire-module-filter-chain
-              │  reads live parameters from shared memory (state.shm)
-              ▼
-      FxSound DSP engine    (real DfxDsp / ptechDsp code from fxsound-app)
-              │
-              ▼
-     default hardware sink  (speakers / headphones)
+Apps ──► default output (hardware sink)
+   │        ▲
+   │        │  WirePlumber smart-filter linking
+   ▼        │
+[ fxsound_capture ]  Audio/Sink node, filter.smart = true
+   │
+   ▼
+libfxsound_ladspa.so   LADSPA plugin in libpipewire-module-filter-chain
+   │  reads live parameters from shared memory (state.shm)
+   ▼
+FxSound DSP engine     (real DfxDsp / ptechDsp code from fxsound-app)
+   │
+   ▼
+[ fxsound_capture_out ] passive output stream ──► hardware sink
 ```
 
 * **DSP engine** — `vendor/fxsound-dsp/` is the DSP portion of FxSound
@@ -33,48 +56,117 @@ Apps ──► [ FxSound Output ]  (PipeWire Audio/Sink "fxsound_capture")
 * **Engine wrapper** — `engine/fx_dsp.{h,cpp}` exposes a small C API
   (`fxdsp_create`, `fxdsp_process`, `fxdsp_set_effect`, `fxdsp_set_eq_band`, …)
   mirroring what FxSound's `DfxDspPrivate` + `FxController` do on Windows.
+  Without any shared-memory state (e.g. after reboot, engine started by
+  systemd before the GUI) the plugin is a bit-exact passthrough.
 * **LADSPA plugin** — `engine/fx_ladspa.cpp` → `libfxsound_ladspa.so`, loaded by
-  PipeWire's filter-chain to create the "FxSound Output" sink. All parameters
-  arrive over a lock-free shared-memory block (`engine/fx_shm.h`), so every
-  slider takes effect on the next audio block. It also publishes a 10-band
-  spectrum + peak meter back to the UI.
-* **GUI / CLI** — `gui/fxsound_linux/` (PySide6): presets parsed from the
-  original `.fac` files (all 12 factory presets + 19 bonus presets included),
-  effects, EQ, power. Writes settings to `state.shm` and manages the service.
-* **Audio routing** — the engine runs as a user service
-  (`pipewire -c ~/.config/fxsound-linux/filter-chain.conf`); the GUI switches
-  the default PipeWire sink to `fxsound_capture` when enabled and restores the
-  previous sink when disabled.
+  PipeWire's filter-chain module. Live parameters come from a 416-byte
+  seqlock-protected shared-memory block (`engine/fx_shm.h` ↔
+  `gui/fxsound_linux/shm.py`), so slider moves apply on the next audio block;
+  the plugin publishes the 10-band spectrum, L/R peaks and processed-frame
+  counter back through the same block.
+* **Smart filter routing** — the engine is `pipewire -c
+  ~/.config/fxsound-linux/filter-chain.conf` launched as the systemd user
+  service `fxsound-engine.service` (or a detached process fallback). The
+  filter-chain capture node carries `filter.smart = true`, so WirePlumber
+  inserts it between every app stream and its chosen output device
+  automatically (and relinks when the output device changes). Stopping the
+  engine removes the filter and audio goes straight to hardware again.
+* **GUI / CLI** — `gui/fxsound_linux/`: PySide6 window (`app.py`), controller
+  (`engine_ctl.py`), settings (`config.py`), `.fac` presets (`presets.py`),
+  shared-memory mirror (`shm.py`), CLI (`cli.py`).
 
-Status (see `HANDOFF.md` for the up-to-date test log): DSP engine, LADSPA
-plugin, PipeWire integration and presets are working and verified with
-synthetic-tone tests; GUI + installer are under construction.
+## Requirements
 
-## Build
-
-```bash
-make -j$(nproc) all       # builds build/libfxsound_ladspa.so
-make tests                # builds build/engine_test, build/ladspa_probe, plugin
-./build/engine_test       # synthetic tone verification of the DSP engine
-```
-
-Requirements: `gcc`/`g++`, `make` (no external libraries beyond libc/libm/libdl).
-
-## Tests
-
-```bash
-./build/engine_test                 # frequency-response / THD / preset checks
-python3 tests/test_pipeline.py      # shm + LADSPA probe + preset round trip
-```
+* Ubuntu 26.04 (PipeWire + WirePlumber, GNOME or any DE)
+* `python3` with **PySide6** (`sudo apt install python3-pyside6.qtwidgets`)
+* build tools only if compiling the plugin yourself: `g++`, `make`
 
 ## Install (per-user)
 
 ```bash
-./install.sh            # copies to ~/.local, configures systemd user service
-fxsound-linux           # GUI   (or: python3 -m fxsound_linux)
+./install.sh              # builds plugin, installs to ~/.local, writes config + systemd user unit
+fxsound-linux             # launch the GUI (auto-starts the engine)
 ```
 
-See `HANDOFF.md` and `docs/` for details.
+Installed files:
+
+| Path | What |
+| --- | --- |
+| `~/.local/bin/fxsound-linux` | GUI launcher |
+| `~/.local/bin/fxsound-linux-ctl` | CLI |
+| `~/.local/lib/fxsound-linux/` | package + `libfxsound_ladspa.so` |
+| `~/.local/share/applications/fxsound-linux.desktop` | desktop entry (appears in your app grid) |
+| `~/.local/share/icons/hicolor/*/apps/fxsound-linux.png` | icon |
+| `~/.config/fxsound-linux/settings.json` | settings (preset, effects, EQ, power) |
+| `~/.config/fxsound-linux/filter-chain.conf` | generated PipeWire filter-chain config |
+| `~/.config/fxsound-linux/presets/` | user `.fac` presets |
+| `~/.config/systemd/user/fxsound-engine.service` | engine unit (started on demand) |
+
+Uninstall: `./install.sh --uninstall` (keeps `settings.json` and user presets).
+Options: `./install.sh --no-build`, `PREFIX=/some/prefix ./install.sh`.
+
+The GUI closing leaves the engine running (like FxSound); use **File → Disable
+FxSound & Quit** or **Engine → Stop engine** to disable system-wide processing.
+
+## GUI
+
+* Big power button (top left) — on: processing; off: bypass (audio still flows
+  through bit-exact, negligible latency).
+* FxSound-style sliders for Fidelity, Ambience, Surround, Dynamic Boost, Bass
+  (0–10). Moving any slider marks the current preset with `*`.
+* Graphic EQ: 10 vertical sliders, `EQ on`, `Reset`, double-click a slider to
+  set it to 0 dB.
+* Live spectrum bars + L/R peak meter.
+* Presets list on the right: BUILT-IN, BONUS PRESETS, USER PRESETS (click to
+  apply), `Save…`, `Import…`, `Delete user preset`. `File → Export current as
+  .fac…` for exporting.
+* Menu **Engine**: start/restart/stop engine, open config folder. **Help →
+  About / Credits**.
+* Shortcuts: `Ctrl+S` save preset, `Ctrl+Q` quit.
+
+## CLI
+
+```bash
+fxsound-linux-ctl status [--json]
+fxsound-linux-ctl power on|off|toggle
+fxsound-linux-ctl preset list
+fxsound-linux-ctl preset set NAME
+fxsound-linux-ctl preset save NAME
+fxsound-linux-ctl preset delete NAME
+fxsound-linux-ctl effect {fidelity|ambience|surround|dynamic-boost|bass} 0..10
+fxsound-linux-ctl eq [BAND] --gain DB | --freq HZ      # BAND is 1..10
+fxsound-linux-ctl eq-on | eq-off | eq-reset
+fxsound-linux-ctl engine start|stop|restart|status
+```
+
+Reserved engine environment overrides (also used by tests): `FXSOUND_CONFIG_DIR`,
+`FXSOUND_SHM`, `FXSOUND_PLUGIN`, `FXSOUND_FILTER_CONFIG`,
+`FXSOUND_ENGINE_MODE=systemd|direct|auto`.
+
+## Build & test from source
+
+```bash
+make -j$(nproc) all       # build/libfxsound_ladspa.so
+make tests                # + build/engine_test, build/ladspa_probe
+./build/engine_test       # synthetic-tone verification of the DSP engine
+python3 tests/test_pipeline.py   # shm, presets, LADSPA probe metrics, controller, live PipeWire routing
+```
+
+`engine_test` checks: bypass bit-exact, neutral ≈ −0.3 dB, THD, EQ +6 dB → +5.7 dB,
+Bass/Fidelity frequency response, Dynamic Boost lift/limit, master gain,
+44.1 kHz switch. The pipeline test suite runs 7 tests including a live
+`pw-play → plugin → feedback` routing check when PipeWire is running.
+
+## Notes & limitations
+
+* Dynamic Boost / volume leveling are adaptive by nature; the engine needs a
+  few seconds of audio before its boost settles.
+* Preset `.fac` files are FxSound's format; factory/bonus presets are copied
+  from the upstream repo (AGPL-3.0).
+* The engine is a private PipeWire daemon instance (`pipewire -c`), not a
+  system service; it lives only while the user service/process runs.
+* Mirrors/latency are PipeWire's filter-chain defaults.
+* No Windows/macOS support (Windows already has FxSound).
 
 ## Credits & license
 
