@@ -336,7 +336,9 @@ class Controller:
         save_settings(self.settings, self.settings_path)
 
     def sync_to_shm(self):
-        self.writer.apply_state(self.settings)
+        shm_state = dict(self.settings)
+        shm_state["bypass"] = not bool(self.settings.get("power", True))
+        self.writer.apply_state(shm_state)
 
     def _changed(self, modified: bool = True):
         if modified:

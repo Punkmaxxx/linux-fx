@@ -252,3 +252,6 @@ deb:
 
 test-pipeline:
 	/usr/bin/python3 tests/test_pipeline.py
+
+test-gui:
+	QT_QPA_PLATFORM=offscreen /usr/bin/python3 tests/test_gui.py

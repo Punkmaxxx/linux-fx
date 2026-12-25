@@ -59,7 +59,14 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   `libfxsound_ladspa.so` under `~/.local/lib/fxsound-linux`, icons (256/128/64/
   48/32), desktop entry, config + systemd unit; `--uninstall` removes files but
   keeps settings/presets. Verified installed GUI/CLI/systemd flow live.
-* **Tests**: `python3 tests/test_pipeline.py` → POST-FIX pending re-check:
+* **GUI tests** (`tests/test_gui.py`, 10 tests offscreen): sliders ↔ settings ↔
+  shm, preset selection, EQ reset/toggle, user preset save/delete, spectrum
+  feedback, status pill. Caught and fixed a real bug: `Controller.sync_to_shm`
+  must translate `power` → `bypass` (`bypass = not power`); before the fix the
+  GUI power button updated settings.json but never bypassed the plugin.
+* **Tests**: `python3 tests/test_pipeline.py` → 7 tests (one live PipeWire
+  routing test, skipped if an engine is already running; direct-mode engine is
+  stopped cleanly at test end):
   7 tests (shm layout/roundtrip, preset parsing/save, LADSPA probe metrics via
   dlopen, Controller state machine, live PipeWire routing). `./build/engine_test`
   all pass. Build via `make -j all tests`.

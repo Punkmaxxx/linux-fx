@@ -163,7 +163,9 @@ Reserved engine environment overrides (also used by tests): `FXSOUND_CONFIG_DIR`
 make -j$(nproc) all       # build/libfxsound_ladspa.so
 make tests                # + build/engine_test, build/ladspa_probe
 ./build/engine_test       # synthetic-tone verification of the DSP engine
-python3 tests/test_pipeline.py   # shm, presets, LADSPA probe metrics, controller, live PipeWire routing
+python3 tests/test_pipeline.py   # 7 tests: shm, presets, LADSPA probe metrics, controller, live PipeWire routing
+QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 10 tests: offscreen GUI widget/state/shm behaviour
+make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.1.0_all.deb
 ```
 
 `engine_test` checks: bypass bit-exact, neutral ≈ −0.3 dB, THD, EQ +6 dB → +5.7 dB,
