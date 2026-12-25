@@ -44,8 +44,9 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   -c <conf>`), `systemctl --user` start/stop/status; direct detached-process
   fallback when systemd unavailable or when test env overrides are set
   (`FXSOUND_SHM`, `FXSOUND_FILTER_CONFIG`, `FXSOUND_ENGINE_MODE=direct`).
-* **Packaging**: `packaging/build_deb.sh` (VERSION 0.1.0) builds
-  `dist/linux-fx_0.1.0_all.deb` (~190 KB): payload under `/opt/linux-fx`
+* **Packaging**: `packaging/build_deb.sh` (VERSION 0.2.0; `gui/fxsound_linux/__init__.py`
+  carries the matching `__version__` used by `--version`) builds
+  `dist/linux-fx_0.2.0_all.deb` (~190 KB): payload under `/opt/linux-fx`
   (package + plugin), wrappers `/usr/bin/fxsound-linux` /
   `/usr/bin/fxsound-linux-ctl` (`PYTHONPATH=/opt/linux-fx/app`,
   `FXSOUND_PLUGIN=/opt/linux-fx/libfxsound_ladspa.so`), icons, desktop entry

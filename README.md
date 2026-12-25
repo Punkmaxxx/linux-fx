@@ -119,8 +119,8 @@ FxSound & Quit** or **Engine → Stop engine** to disable system-wide processing
 ### System-wide `.deb` package
 
 ```bash
-./packaging/build_deb.sh              # -> dist/linux-fx_0.1.0_all.deb (also: make deb)
-sudo apt install ./dist/linux-fx_0.1.0_all.deb   # or: ./packaging/build_deb.sh --install
+./packaging/build_deb.sh              # -> dist/linux-fx_0.2.0_all.deb (also: make deb)
+sudo apt install ./dist/linux-fx_0.2.0_all.deb   # or: ./packaging/build_deb.sh --install
 ```
 
 The `.deb` installs the app read-only under `/opt/linux-fx`, wrappers
@@ -217,7 +217,7 @@ make tests                # + build/engine_test, build/ladspa_probe
 ./build/engine_test       # synthetic-tone verification of the DSP engine
 python3 tests/test_pipeline.py   # 7 tests: shm, presets, LADSPA probe metrics, controller, live PipeWire routing
 QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 23 tests: GUI widget/state/shm, preset filter, tray menu, close-to-tray, socket
-make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.1.0_all.deb
+make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.2.0_all.deb
 ```
 
 `engine_test` checks: bypass bit-exact, neutral ≈ −0.3 dB, THD, EQ +6 dB → +5.7 dB,

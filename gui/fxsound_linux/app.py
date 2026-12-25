@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QFile
                                QPushButton, QSizePolicy, QSlider, QSystemTrayIcon,
                                QVBoxLayout, QWidget)
 
+from . import __version__
 from . import config as cfg
 from .engine_ctl import Controller, engine_status
 from .presets import parse_fac_file, preset_from_state, serialize_fac, user_presets_dir
@@ -1228,7 +1229,7 @@ def main(argv=None) -> int:
     parser.add_argument("--version", action="store_true", help="print version and exit")
     args, qt_args = parser.parse_known_args(argv)
     if args.version:
-        print("fxsound-linux 0.1.0")
+        print(f"fxsound-linux {__version__}")
         return 0
     if args.no_tray:
         os.environ["FXSOUND_NO_TRAY"] = "1"
@@ -1244,6 +1245,7 @@ def main(argv=None) -> int:
             return 0
     app = QApplication([sys.argv[0]] + qt_args)
     app.setApplicationName(APP_TITLE)
+    app.setApplicationVersion(__version__)
     app.setDesktopFileName("fxsound-linux")
     load_app_style(app)
     try:
