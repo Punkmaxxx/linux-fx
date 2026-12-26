@@ -73,7 +73,7 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
     `__version__ = "0.2.2"`, `StartupNotify=false` in both desktop templates
     (`install.sh` + `packaging/build_deb.sh`) and the installed user desktop
     file; rebuilt `dist/linux-fx_0.2.2_all.deb` sha256
-    `b72c2242729cf51f31faa04e622b91f36a43daf2036fd75a358bff37c45a6b83`
+    `6594effa7448ffa37797f89164a6f42e8f5e69f11ff274f3adc6a4f2a33fd439`
     (control Version 0.2.2; extracted desktop validates with StartupNotify=false;
     `--version` → 0.2.2); local `~/.local` refreshed; old 0.2.1 outputs removed.
     Tests: GUI 27/27, engine_test ALL PASSED, pipeline OK (live skipped: user
@@ -107,6 +107,16 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   `... cursor-theme Adwaita`). Optional session-wide Qt workaround:
   `~/.config/environment.d/90-qt-xwayland.conf` with `QT_QPA_PLATFORM=xcb`
   (makes all Qt apps use XWayland; not applied globally here).
+  - **Applied on the local machine (2026-12-25 evening) after user approval via
+    `pkexec`:** added `scripts/fix-appindicator-busy-cursor.py` (backport +
+    `--revert`, writes `appIndicator.js.bak`); patched
+    `/usr/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com/appIndicator.js`
+    (`Util.versionCheck(49) ? null : ...`, backup size 57751 → patched 57991),
+    reloaded extension with `gnome-extensions disable/enable`; `gnome-extensions
+    info` → State ACTIVE, Path /usr/share; no JS errors in recent user journal;
+    tray StatusNotifierWatcher items still present; FxSound engine left running.
+    Cursor theme `Adwaita-NoSpin` kept active (still needed for Qt6-Wayland apps
+    until LP #2171391 is fixed); app `.desktop` has `StartupNotify=false`.
 * **Ubuntu 26.04 busy-cursor investigation (v0.2.1)**: user reported a long
   "processing" cursor when using the app. Measured app-side: preset select/UI
   refresh ≈ 10 ms, `engine_status()` ≈ 22 ms (`pw-dump` 10 ms + systemctl 0 ms),

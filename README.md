@@ -312,7 +312,10 @@ creates a startup notification tied to the app's desktop entry on every tray
 menu click; if the action doesn't open a window (e.g. Quit, preset select,
 power toggle), GNOME keeps the busy cursor until timeout. Upstream commit
 `f16ab1d` passes a `null` appInfo on GNOME 49+ (anonymous startup sequence, no
-busy cursor). Backport it:
+busy cursor). This repo also ships the backport as
+`scripts/fix-appindicator-busy-cursor.py` (makes a `.bak` backup; `--revert` to
+restore): `pkexec /usr/bin/python3 scripts/fix-appindicator-busy-cursor.py`.
+Or apply it manually:
 
 ```bash
 sudo cp /usr/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com/appIndicator.js \
