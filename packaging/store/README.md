@@ -19,29 +19,52 @@ The `.deb` also ships AppStream metadata
 screenshots and 512 px icon are referenced from that metadata (GitHub raw URLs)
 and are validated with `appstreamcli validate`.
 
-## Status: package built + smoke-tested; upload needs your store account
+## Status: uploaded to Snap Store, listing populated — awaiting classic review
 
 A classic snap was built locally with `snapcraft pack --destructive-mode` on
 Ubuntu 26.04 and smoke-tested (`snap install --classic --dangerous`, `--version`
 → `fxsound-linux 0.3.0`, `fxsound-linux-ctl status`, offscreen and xvfb GUI
-startup; test install then removed). The output is
-`dist/linux-fx_0.3.0_amd64.snap` by default (~208 MB, sha256
-`65b211c5f965f38aafea5533bd120ddfbf0f90ee92a700b55ca40560543ee917`), though
-`dist/` is git-ignored.
+startup; test install then removed). Output:
+`dist/linux-fx_0.3.0_amd64.snap` (~208 MB, sha256
+`65b211c5f965f38aafea5533bd120ddfbf0f90ee92a700b55ca40560543ee917`, git-ignored).
 
-Uploading to the **Snap Store** (what Ubuntu App Center searches) requires an
-authenticated Ubuntu One / Snapcraft account. Nothing in this workspace is
-logged in to the Snap Store (`snapcraft whoami` → “No credentials found”), so
-the final registration, upload and release were **not** performed here. Once
-you log in, publishing is a few commands from the repo root:
+**What is done in the Snap Store (account `punkmaxx`):**
+
+- snap name `linux-fx` registered (public, 2026-12-26)
+- revision **1** (version 0.3.0, amd64) uploaded
+- listing metadata set via the store API: full description
+  (`description.md`, 2,197 chars), summary, title, AGPL-3.0-or-later license,
+  contact link, website, keywords (`equalizer, eq, bass, audio, pipewire,
+  volume, fxsound`), 512 px icon, and the three 1920×1080 screenshots
+  (`01-main.png`, `02-presets.png`, `03-tray.png`)
+- `snapcraft upload-metadata --force` also ran successfully
+
+**Blocked on classic-confinement approval:** revision 1 status is *will need
+manual review* → `(NEEDS REVIEW) confinement 'classic' not allowed`. The Snap
+Store requires a store-requests forum topic before a classic snap can be
+approved/released:
+
+1. Post the prepared text from `classic-confinement-request.md` in
+   <https://forum.snapcraft.io/c/store-requests/classic-confinement/26>
+   (requires a forum login; not posted automatically).
+2. After the store reviewers approve classic confinement, release revision 1:
 
 ```bash
-sudo snap install snapcraft --classic     # if not already installed
-snapcraft login                           # opens login.ubuntu.com in your browser
-snapcraft register linux-fx               # register the snap name (if not already yours)
-snapcraft pack --destructive-mode         # builds dist or repo root linux-fx_0.3.0_amd64.snap
+snapcraft release linux-fx 1 stable
+```
+
+Until then `snapcraft release linux-fx 1 stable` fails with
+`resource-not-ready` and <https://snapcraft.io/linux-fx> returns 404. Once
+released, Ubuntu App Center searches will find the app with the uploaded icon,
+screenshots and description.
+
+If rebuilding/uploading later:
+
+```bash
+snapcraft pack --destructive-mode
 snapcraft upload --release=stable linux-fx_0.3.0_amd64.snap
 ```
+
 
 Then fill in the listing in the Snap Store dashboard (or via the publisher API)
 with the fields from `listing.yaml`:

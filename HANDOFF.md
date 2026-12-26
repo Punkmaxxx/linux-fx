@@ -116,8 +116,31 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
     `--version` and xvfb GUI run (4 s, no tracebacks); then `pkexec snap remove
     linux-fx` (clean). **Snap Store upload NOT done**: `snapcraft whoami` → no
     credentials; name `linux-fx` not registered; classic needs manual review.
-    AppStream metadata built into `.deb`; store publication blocked on user
-    Snapcraft login. `packaging/store/README.md` documents exact commands.
+    AppStream metadata built into `.deb`; store publication was blocked on user
+    Snapcraft login at that point. `packaging/store/README.md` documents commands.
+  - **Snap Store upload (2026-12-26 after user logged in)**: `snapcraft whoami`
+    → email punkmaxx@gmail.com / user punkmaxx, permissions include
+    package_register/push/release; `snapcraft names` shows `linux-fx`
+    registered 2026-12-26T03:41:19Z (public); `snapcraft upload
+    dist/linux-fx_0.3.0_amd64.snap` uploaded **rev 1** (amd64 0.3.0,
+    03:44:51Z) but status is **will need manual review**:
+    `(NEEDS REVIEW) confinement 'classic' not allowed` (forum request in
+    `store-requests/classic-confinement` required). `snapcraft release linux-fx
+    1 stable` fails `resource-not-ready`; snapcraft.io/linux-fx currently 404.
+    Listing metadata uploaded/populated via store API using snapcraft's Python
+    client: PUT `/dev/api/snaps/<id>/metadata` (full description 2,197 chars from
+    `description.md`, title, summary, AGPL-3.0-or-later, contact, website,
+    keywords equalizer/eq/bass/audio/pipewire/volume/fxsound);
+    `snapcraft upload-metadata --force` OK; binary metadata PUT with icon
+    (hash 657fda8f... 512px) + 3 screenshots (01-main/02-presets/03-tray,
+    hashes a9f82a38…/93a9f20b…/fb057662…); verified GET shows all 4 items (note:
+    a POST of screenshots dropped the icon, so re-PUT with icon + all screenshots
+    fixed it). `packaging/store/classic-confinement-request.md` contains the
+    ready-to-post forum request (technical rationale: host PipeWire
+    filter-chain LADSPA plugin, WirePlumber smart filter, host systemd --user
+    service running host pipewire, session DBus/tray/autostart). Remaining:
+    user posts forum request (login required); after approval run `snapcraft
+    release linux-fx 1 stable`.
 * **Busy-cursor research round 2 (2026-12-25 evening, v0.2.2)**: checked
   updated Ubuntu package state on this machine: `libmutter-18-0`/`mutter-common`
   now `50.1-0ubuntu2.6` (generic launch busy-cursor fix LP #2148049 was already
