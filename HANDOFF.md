@@ -44,9 +44,9 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   -c <conf>`), `systemctl --user` start/stop/status; direct detached-process
   fallback when systemd unavailable or when test env overrides are set
   (`FXSOUND_SHM`, `FXSOUND_FILTER_CONFIG`, `FXSOUND_ENGINE_MODE=direct`).
-* **Packaging**: `packaging/build_deb.sh` (VERSION 0.2.0; `gui/fxsound_linux/__init__.py`
+* **Packaging**: `packaging/build_deb.sh` (VERSION 0.2.2; `gui/fxsound_linux/__init__.py`
   carries the matching `__version__` used by `--version`) builds
-  `dist/linux-fx_0.2.0_all.deb` (~196 KB): payload under `/opt/linux-fx`
+  `dist/linux-fx_0.2.2_all.deb` (~196 KB): payload under `/opt/linux-fx`
   (package + plugin), wrappers `/usr/bin/fxsound-linux` /
   `/usr/bin/fxsound-linux-ctl` (`PYTHONPATH=/opt/linux-fx/app`,
   `FXSOUND_PLUGIN=/opt/linux-fx/libfxsound_ladspa.so`), icons, desktop entry
@@ -69,6 +69,44 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
     ThreadPoolExecutor / xdg_activation_token (6 matches), desktop file
     validates; engine_test ALL PASSED, GUI 27/27, pipeline OK (live case skipped
     because the user's engine service was already active; left running).
+  - **v0.2.2** (busy-cursor follow-up): `packaging/VERSION` = 0.2.2,
+    `__version__ = "0.2.2"`, `StartupNotify=false` in both desktop templates
+    (`install.sh` + `packaging/build_deb.sh`) and the installed user desktop
+    file; rebuilt `dist/linux-fx_0.2.2_all.deb` sha256
+    `b72c2242729cf51f31faa04e622b91f36a43daf2036fd75a358bff37c45a6b83`
+    (control Version 0.2.2; extracted desktop validates with StartupNotify=false;
+    `--version` → 0.2.2); local `~/.local` refreshed; old 0.2.1 outputs removed.
+    Tests: GUI 27/27, engine_test ALL PASSED, pipeline OK (live skipped: user
+    engine active, left untouched).
+* **Busy-cursor research round 2 (2026-12-25 evening, v0.2.2)**: checked
+  updated Ubuntu package state on this machine: `libmutter-18-0`/`mutter-common`
+  now `50.1-0ubuntu2.6` (generic launch busy-cursor fix LP #2148049 was already
+  in `50.1-0ubuntu2.1`; 2.6's own change is multi-GPU scanout, LP #2169221);
+  `gnome-shell` 50.1-0ubuntu1.5; `qt6-wayland` 6.10.2-4 (still no fixed
+  package); `gnome-shell-ubuntu-extensions` 50.26.04.8ubuntu. New finding:
+  **LP #2193723** (reported 2026-12-22): selecting any item in any tray menu
+  (AppIndicator extension) makes GNOME show the busy cursor for the full ~15 s
+  startup-notification timeout, because `appIndicator.js _getActivationToken`
+  passes `this._appInfo ?? this._fakeAppInfo` to `get_startup_notify_id`;
+  upstream fix commit `f16ab1d` passes `null` on GNOME 49+ (anonymous startup
+  sequence, no busy cursor; included in extension v66 / Ubuntu 26.10+, but not
+  in 26.04's build). Tried a user-dir override copy in
+  `~/.local/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com`
+  (patched with `Util.versionCheck(49)`); `gnome-extensions info` kept
+  reporting the system `/usr/share/...` path after disable/enable, so the
+  override was removed; the system file needs sudo (password required) —
+  backport commands are in README Troubleshooting. Ask Ubuntu 1569179
+  workaround: copy an app's `.desktop` to `~/.local/share/applications/` with
+  `StartupNotify=false` + `update-desktop-database` + relogin; our own desktop
+  templates now ship `StartupNotify=false`. Applied user-level cursor-theme
+  workaround `Adwaita-NoSpin` at `~/.local/share/icons/Adwaita-NoSpin`: copied
+  Adwaita cursors, replaced `wait`, `watch`, `progress`, `left_ptr_watch`,
+  `half-busy` with `left_ptr` (verified via libXcursor: all resolve to the same
+  24x24 pixels as `left_ptr`, while `text` stays the I-beam), set
+  `gsettings org.gnome.desktop.interface cursor-theme Adwaita-NoSpin` (revert:
+  `... cursor-theme Adwaita`). Optional session-wide Qt workaround:
+  `~/.config/environment.d/90-qt-xwayland.conf` with `QT_QPA_PLATFORM=xcb`
+  (makes all Qt apps use XWayland; not applied globally here).
 * **Ubuntu 26.04 busy-cursor investigation (v0.2.1)**: user reported a long
   "processing" cursor when using the app. Measured app-side: preset select/UI
   refresh ≈ 10 ms, `engine_status()` ≈ 22 ms (`pw-dump` 10 ms + systemctl 0 ms),

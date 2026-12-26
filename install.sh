@@ -108,7 +108,7 @@ Icon=fxsound-linux
 Terminal=false
 Categories=AudioVideo;Audio;Mixer;
 Keywords=equalizer;eq;bass;audio;fxsound;pipewire;volume;
-StartupNotify=true
+StartupNotify=false
 StartupWMClass=fxsound-linux
 EOF
 

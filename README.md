@@ -119,8 +119,8 @@ FxSound & Quit** or **Engine → Stop engine** to disable system-wide processing
 ### System-wide `.deb` package
 
 ```bash
-./packaging/build_deb.sh              # -> dist/linux-fx_0.2.1_all.deb (also: make deb)
-sudo apt install ./dist/linux-fx_0.2.1_all.deb   # or: ./packaging/build_deb.sh --install
+./packaging/build_deb.sh              # -> dist/linux-fx_0.2.2_all.deb (also: make deb)
+sudo apt install ./dist/linux-fx_0.2.2_all.deb   # or: ./packaging/build_deb.sh --install
 ```
 
 The `.deb` installs the app read-only under `/opt/linux-fx`, wrappers
@@ -225,7 +225,7 @@ make tests                # + build/engine_test, build/ladspa_probe
 ./build/engine_test       # synthetic-tone verification of the DSP engine
 python3 tests/test_pipeline.py   # 7 tests: shm, presets, LADSPA probe metrics, controller, live PipeWire routing
 QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 27 tests: GUI widget/state/shm, preset filter, tray menu, close-to-tray, socket, platform choice, async engine ops
-make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.2.1_all.deb
+make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.2.2_all.deb
 ```
 
 `engine_test` checks: bypass bit-exact, neutral ≈ −0.3 dB, THD, EQ +6 dB → +5.7 dB,
@@ -285,6 +285,92 @@ What FxSound for Linux does about it (v0.2.1+):
 If you still see the spinner on native Wayland, it is the upstream
 `qt6-wayland` bug: watch LP #2171391 for the fixed package, keep
 gnome-shell/mutter updated, or run with XWayland (`--x11`, the default).
+
+### Fixing the spinner for other apps / system-wide (status on Ubuntu 26.04.1)
+
+On this machine's Ubuntu 26.04.1 (GNOME Shell 50.1, mutter `50.1-0ubuntu2.6`,
+`qt6-wayland` `6.10.2-4`, `gnome-shell-ubuntu-extensions` `50.26.04.8ubuntu`):
+
+| Issue | Tracker | Status | Fix / workaround |
+| --- | --- | --- | --- |
+| Qt 6 native-Wayland window activation keeps cursor busy ~20–30 s | LP **#2171391** (`qt6-wayland`) | Confirmed, unassigned, no fixed package | Use X11/XWayland (`QT_QPA_PLATFORM=xcb`) or an existing `XDG_ACTIVATION_TOKEN` |
+| Tray-menu click keeps busy cursor ~15 s (any AppIndicator tray app) | LP **#2193723** (`gnome-shell-ubuntu-extensions`, reported 2026-12-22) | New, fixed upstream in extension v66 / commit `f16ab1d` (included in 26.10+), **not in 26.04 yet** | Per-app `StartupNotify=false`; or backport the 4-line `appIndicator.js` patch (below) |
+| Generic launch busy cursor | LP **#2148049** / mutter **#4726** | Fixed in mutter `50.1-0ubuntu2.1`+ | `sudo apt update && sudo apt upgrade` (you have 2.6) |
+| GNOME Shell slows down over uptime (leaked cursor surfaces, LP #2171024) | mutter cursor-surface leak | Fixed upstream; SRU pending at time of writing | Re-login clears it; watch LP #2171024 |
+
+**1. Per-app launch flag (safe, reversible):** copy the offending app's
+`.desktop` file to `~/.local/share/applications/`, set `StartupNotify=false`,
+then `update-desktop-database ~/.local/share/applications` and log out/in. This
+is the accepted Ask Ubuntu 1569179 workaround — it disables GNOME Shell's
+launch-feedback spinner for that app. FxSound's own desktop entry now ships
+`StartupNotify=false`. (The cursor theme hack below covers the visual spinner
+even for apps whose `.desktop` you cannot edit.)
+
+**2. Tray-menu AppIndicator fix (needs sudo once, ~2 min):** the installed
+Ubuntu AppIndicators extension (`/usr/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com/appIndicator.js`)
+creates a startup notification tied to the app's desktop entry on every tray
+menu click; if the action doesn't open a window (e.g. Quit, preset select,
+power toggle), GNOME keeps the busy cursor until timeout. Upstream commit
+`f16ab1d` passes a `null` appInfo on GNOME 49+ (anonymous startup sequence, no
+busy cursor). Backport it:
+
+```bash
+sudo cp /usr/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com/appIndicator.js \
+        /usr/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com/appIndicator.js.bak
+sudo python3 - <<'PY'
+p = "/usr/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com/appIndicator.js"
+s = open(p).read()
+old = """    _getActivationToken(timestamp) {
+        const launchContext = global.create_app_launch_context(timestamp, -1);
+        return [launchContext, launchContext.get_startup_notify_id(
+            this._appInfo ?? this._fakeAppInfo, [])];
+    }"""
+new = """    _getActivationToken(timestamp) {
+        const launchContext = global.create_app_launch_context(timestamp, -1);
+        // Ubuntu 26.04 backport of ubuntu/gnome-shell-extension-appindicator f16ab1d (LP #2193723)
+        const appInfo = Util.versionCheck(49)
+            ? null : this._appInfo ?? this._fakeAppInfo;
+        return [launchContext, launchContext.get_startup_notify_id(appInfo, [])];
+    }"""
+assert old in s, "pattern not found (extension changed?)"
+open(p, "w").write(s.replace(old, new))
+print("patched appIndicator.js")
+PY
+gnome-extensions disable ubuntu-appindicators@ubuntu.com
+gnome-extensions enable ubuntu-appindicators@ubuntu.com
+```
+
+(Check `grep -n versionCheck /usr/share/gnome-shell/extensions/ubuntu-appindicators@ubuntu.com/util.js`
+first; if it is missing the extension version differs. Log out/in if the
+extension does not reload cleanly. Revert by restoring the `.bak` file.)
+
+**3. Cursor-theme "no-spinner" cosmetic fix (no root, covers everything):**
+make the system busy cursor look like the normal arrow by copying the Adwaita
+cursor theme to a user theme and replacing `wait`, `watch`, `progress`,
+`left_ptr_watch`, `half-busy` with the `left_ptr` cursor:
+
+```bash
+THEME="$HOME/.local/share/icons/Adwaita-NoSpin"
+mkdir -p "$THEME" && cp -a /usr/share/icons/Adwaita/cursors "$THEME/cursors"
+cp -a /usr/share/icons/Adwaita/index.theme /usr/share/icons/Adwaita/cursor.theme "$THEME/"
+sed -i 's/^Name=Adwaita/Name=Adwaita NoSpin/' "$THEME/index.theme"
+for n in wait watch progress left_ptr_watch half-busy; do
+  cp --remove-destination /usr/share/icons/Adwaita/cursors/left_ptr "$THEME/cursors/$n"
+done
+gsettings set org.gnome.desktop.interface cursor-theme Adwaita-NoSpin
+# revert:
+# gsettings set org.gnome.desktop.interface cursor-theme Adwaita
+```
+
+This doesn't stop apps from *being* busy, it just draws the busy state as a
+normal arrow instead of a spinner — text selection and normal cursors behave
+normally. The text I-beam (`text`/`xterm`) cursors are untouched.
+
+**4. All Qt apps via XWayland (optional, session-wide):** write
+`~/.config/environment.d/90-qt-xwayland.conf` with
+`QT_QPA_PLATFORM=xcb` and log out/in. FxSound already does this automatically
+on GNOME/Wayland; other Qt6 apps (Flameshot, CopyQ, …) then dodge LP #2171391
+too. Downside: all Qt apps use XWayland (fine at 100 % scaling).
 
 ## Credits & license
 
