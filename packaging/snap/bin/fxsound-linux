@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+export PYTHONPATH="$SNAP/lib/linux-fx/app:$SNAP/usr/lib/python3/dist-packages${PYTHONPATH:+:$PYTHONPATH}"
+export FXSOUND_PLUGIN="${FXSOUND_PLUGIN:-$SNAP/opt/linux-fx/libfxsound_ladspa.so}"
+export LD_LIBRARY_PATH="$SNAP/usr/lib/x86_64-linux-gnu:$SNAP/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$SNAP/usr/bin/python3" -m fxsound_linux "$@"

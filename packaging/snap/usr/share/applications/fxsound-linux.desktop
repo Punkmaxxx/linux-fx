@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FxSound for Linux
+GenericName=Audio Enhancer
+Comment=System-wide equalizer, bass and clarity enhancement using FxSound's DSP on PipeWire
+Exec=fxsound-linux
+Icon=fxsound-linux
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=equalizer;eq;bass;audio;fxsound;pipewire;volume;
+StartupNotify=false
+StartupWMClass=fxsound-linux

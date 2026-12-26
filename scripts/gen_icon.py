@@ -69,7 +69,7 @@ def draw_icon(size: int = 256) -> QImage:
 def main():
     out = Path(__file__).resolve().parent.parent / "gui" / "fxsound_linux" / "assets"
     out.mkdir(parents=True, exist_ok=True)
-    for s in (256, 128, 64, 48, 32):
+    for s in (512, 256, 128, 64, 48, 32):
         img = draw_icon(s)
         name = "fxsound-linux.png" if s == 256 else f"fxsound-linux-{s}.png"
         img.save(str(out / name))

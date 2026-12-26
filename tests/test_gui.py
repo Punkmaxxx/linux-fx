@@ -22,6 +22,7 @@ from PySide6.QtGui import QCloseEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QSystemTrayIcon  # noqa: E402
 
 from fxsound_linux import app as appmod  # noqa: E402
+from fxsound_linux import autostart  # noqa: E402
 from fxsound_linux.engine_ctl import Controller  # noqa: E402
 from fxsound_linux.presets import load_builtin_presets, preset_to_appl_eq  # noqa: E402
 from fxsound_linux.shm import FxSharedState  # noqa: E402
@@ -42,6 +43,13 @@ class TestGui(unittest.TestCase):
         os.environ["FXSOUND_ENGINE_MODE"] = "direct"
         os.environ["FXSOUND_CONFIG_DIR"] = str(self.td / "cfg")
         os.environ["FXSOUND_SHM"] = str(self.td / "state.shm")
+        self._old_autostart_env = {k: os.environ.get(k) for k in
+                                   ("FXSOUND_AUTOSTART_DIR", "FXSOUND_AUTOSTART_EXEC")}
+        os.environ["FXSOUND_AUTOSTART_DIR"] = str(self.td / "autostart")
+        fake_bin = self.td / "bin" / "fxsound-linux"
+        fake_bin.parent.mkdir(parents=True, exist_ok=True)
+        fake_bin.write_text("#!/bin/sh\n")
+        os.environ["FXSOUND_AUTOSTART_EXEC"] = str(fake_bin)
         # Never touch a real engine from GUI tests: pretend the engine is
         # running and make ensure_engine a no-op (a previous version let the
         # power toggle spawn a real direct-mode pipewire that outlived the test).
@@ -64,8 +72,9 @@ class TestGui(unittest.TestCase):
         finally:
             appmod.engine_status = self._orig_engine_status
             Controller.ensure_engine = self._orig_ensure_engine
-            for key, old in (("FXSOUND_NO_TRAY", self._old_no_tray),
-                             ("FXSOUND_ENGINE_MODE", self._old_engine_mode)):
+            for key, old in [("FXSOUND_NO_TRAY", self._old_no_tray),
+                             ("FXSOUND_ENGINE_MODE", self._old_engine_mode),
+                             *self._old_autostart_env.items()]:
                 if old is None:
                     os.environ.pop(key, None)
                 else:
@@ -200,6 +209,52 @@ class TestGui(unittest.TestCase):
         self.assertIn("General", names)
         self.assertIn("Music", names)
         self.assertGreaterEqual(len(names), 31)
+
+
+    def test_tray_autostart_setting(self):
+        win = self.win
+        self.assertFalse(autostart.autostart_enabled())
+        self.assertFalse(win.tray_autostart_action.isChecked())
+        self.assertTrue(win.tray_autostart_action.isCheckable())
+        win.tray_autostart_action.trigger()
+        self.app.processEvents()
+        self.assertTrue(win.tray_autostart_action.isChecked())
+        self.assertTrue(autostart.autostart_enabled())
+        path = autostart.autostart_path()
+        self.assertTrue(path.exists())
+        text = path.read_text()
+        self.assertIn("Exec=", text)
+        self.assertIn("--minimized", text)
+        self.assertIn(str(self.td / "bin" / "fxsound-linux"), text)
+        self.assertIn("X-GNOME-Autostart-enabled=true", text)
+        self.assertIn("StartupNotify=false", text)
+        self.assertIn("X-GNOME-Autostart-Delay=", text)
+        # refresh keeps the checked state in sync with the file
+        win._refresh_tray_menu()
+        self.assertTrue(win.tray_autostart_action.isChecked())
+        # toggle off removes the autostart entry
+        win.tray_autostart_action.trigger()
+        self.app.processEvents()
+        self.assertFalse(win.tray_autostart_action.isChecked())
+        self.assertFalse(path.exists())
+        self.assertFalse(autostart.autostart_enabled())
+        # refresh syncs state if the file appears/disappears behind our back
+        autostart.enable_autostart()
+        win._refresh_tray_menu()
+        self.assertTrue(win.tray_autostart_action.isChecked())
+        autostart.disable_autostart()
+        win._refresh_tray_menu()
+        self.assertFalse(win.tray_autostart_action.isChecked())
+
+    def test_autostart_enabled_respects_hidden_flags(self):
+        path = autostart.autostart_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("[Desktop Entry]\nHidden=true\n")
+        self.assertFalse(autostart.autostart_enabled())
+        path.write_text("[Desktop Entry]\nX-GNOME-Autostart-enabled=false\n")
+        self.assertFalse(autostart.autostart_enabled())
+        path.write_text("[Desktop Entry]\nX-GNOME-Autostart-enabled=true\n")
+        self.assertTrue(autostart.autostart_enabled())
 
 
     # ------------------------------------------------------------------ tray

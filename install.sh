@@ -43,6 +43,7 @@ if [ "$DO_UNINSTALL" = 1 ]; then
   rm -rf "$APP_DIR"
   rm -f "$BIN_DIR/fxsound-linux" "$BIN_DIR/fxsound-linux-ctl"
   rm -f "$DESKTOP_DIR/fxsound-linux.desktop"
+  rm -f "$METADATA_DIR/io.github.punkmaxxx.linuxfx.metainfo.xml"
   rm -f "$ICON_BASE"/*/apps/fxsound-linux.png
   rm -f "$CONFIG_DIR/filter-chain.conf"
   systemctl --user daemon-reload 2>/dev/null || true
@@ -70,7 +71,7 @@ cp -r "$REPO_DIR/gui/fxsound_linux" "$APP_DIR/fxsound_linux"
 find "$APP_DIR/fxsound_linux" -name '__pycache__' -type d -prune -exec rm -rf {} + 2>/dev/null || true
 install -m 755 "$PLUGIN" "$APP_DIR/libfxsound_ladspa.so"
 
-for size in 256 128 64 48 32; do
+for size in 512 256 128 64 48 32; do
   src="$REPO_DIR/gui/fxsound_linux/assets/fxsound-linux.png"
   if [ "$size" != 256 ]; then src="$REPO_DIR/gui/fxsound_linux/assets/fxsound-linux-$size.png"; fi
   if [ -f "$src" ]; then
@@ -95,6 +96,12 @@ export FXSOUND_PLUGIN="\${FXSOUND_PLUGIN:-$APP_DIR/libfxsound_ladspa.so}"
 exec "$PYTHON" -m fxsound_linux.cli "\$@"
 EOF
 chmod 755 "$BIN_DIR/fxsound-linux-ctl"
+
+# AppStream metadata (recognised by App Center / software catalogues)
+METADATA_DIR="$PREFIX/share/metainfo"
+mkdir -p "$METADATA_DIR"
+install -m 644 "$REPO_DIR/packaging/io.github.punkmaxxx.linuxfx.metainfo.xml" \
+  "$METADATA_DIR/io.github.punkmaxxx.linuxfx.metainfo.xml"
 
 # desktop entry
 cat > "$DESKTOP_DIR/fxsound-linux.desktop" <<EOF

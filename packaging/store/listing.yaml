@@ -1,0 +1,31 @@
+name: linux-fx
+title: FxSound for Linux
+version: "0.3.0"
+summary: System-wide audio equalizer, bass and clarity enhancer
+license: AGPL-3.0-or-later
+contact: https://github.com/Punkmaxxx/linux-fx/issues
+website: https://github.com/Punkmaxxx/linux-fx
+source-code: https://github.com/Punkmaxxx/linux-fx
+issues: https://github.com/Punkmaxxx/linux-fx/issues
+icon: packaging/store/icon-512.png
+categories:
+  - AudioVideo
+  - Audio
+keywords:
+  - equalizer
+  - eq
+  - bass
+  - audio
+  - pipewire
+  - volume
+  - fxsound
+screenshots:
+  - packaging/store/screenshots/01-main.png
+  - packaging/store/screenshots/02-presets.png
+  - packaging/store/screenshots/03-tray.png
+description: packaging/store/description.md
+confinement: classic
+base: core26
+apps:
+  - fxsound-linux
+  - fxsound-linux-ctl

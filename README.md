@@ -27,8 +27,9 @@ PySide6 6.10). Works on any modern PipeWire desktop (GNOME, KDE, etc.).
   engine running; the panel icon carries a status dot (green enhanced, amber
   bypassed, red engine stopped) and its menu gives quick access: **Open
   FxSound**, power toggle, all presets, **Reset EQ**, engine start/restart/stop,
-  a "Close button hides to tray" toggle and quit options. Launching the app
-  again while hidden raises the existing window (single instance).
+  a "Close button hides to tray" toggle, **Start automatically at login** and
+  quit options. Launching the app again while hidden raises the existing window
+  (single instance).
 * **Live spectrum + L/R peak meter** fed back from the engine (~25 Hz).
 * **System-wide**: every app (browser, VLC, games, …) is routed through the
   filter automatically by WirePlumber while the engine is running. No audio
@@ -105,6 +106,7 @@ Installed files:
 | `~/.local/lib/fxsound-linux/` | package + `libfxsound_ladspa.so` |
 | `~/.local/share/applications/fxsound-linux.desktop` | desktop entry (appears in your app grid) |
 | `~/.local/share/icons/hicolor/*/apps/fxsound-linux.png` | icon |
+| `~/.local/share/metainfo/io.github.punkmaxxx.linuxfx.metainfo.xml` | AppStream metadata |
 | `~/.config/fxsound-linux/settings.json` | settings (preset, effects, EQ, power) |
 | `~/.config/fxsound-linux/filter-chain.conf` | generated PipeWire filter-chain config |
 | `~/.config/fxsound-linux/presets/` | user `.fac` presets |
@@ -119,14 +121,29 @@ FxSound & Quit** or **Engine → Stop engine** to disable system-wide processing
 ### System-wide `.deb` package
 
 ```bash
-./packaging/build_deb.sh              # -> dist/linux-fx_0.2.2_all.deb (also: make deb)
-sudo apt install ./dist/linux-fx_0.2.2_all.deb   # or: ./packaging/build_deb.sh --install
+./packaging/build_deb.sh              # -> dist/linux-fx_0.3.0_all.deb (also: make deb)
+sudo apt install ./dist/linux-fx_0.3.0_all.deb   # or: ./packaging/build_deb.sh --install
 ```
 
 The `.deb` installs the app read-only under `/opt/linux-fx`, wrappers
-`/usr/bin/fxsound-linux` and `/usr/bin/fxsound-linux-ctl`, icons, desktop entry
+`/usr/bin/fxsound-linux` and `/usr/bin/fxsound-linux-ctl`, icons, desktop entry,
+AppStream metadata (`/usr/share/metainfo/io.github.punkmaxxx.linuxfx.metainfo.xml`)
 and docs; per-user settings still live in `~/.config/fxsound-linux`. Depends on
 `python3`, `python3-pyside6.qtwidgets`, `pipewire-bin`, `wireplumber`.
+
+### Ubuntu App Store kit
+
+`packaging/store/` contains the prepared store listing assets: 512 px icon,
+three 1920×1080 screenshots, short/full descriptions, listing fields
+(`listing.yaml`), Snap recipe (`snapcraft.yaml` at the repo root) and submission
+notes (`packaging/store/README.md`). The `.deb` also embeds the AppStream
+metadata (validated with `appstreamcli validate`). The snap recipe was built
+locally (`snapcraft pack --destructive-mode`, ~208 MB, classic confinement) and
+smoke-tested — install, `--version`, CLI status, and offscreen/xvfb GUI launch —
+but uploading to the Snap Store needs your Snapcraft/Ubuntu One login
+(`snapcraft login`, `snapcraft register linux-fx`, upload/release) plus manual
+review for classic confinement; see `packaging/store/README.md` for the exact
+steps.
 
 ## GUI
 
@@ -166,6 +183,7 @@ Reset EQ
 Start engine / Restart engine / Stop engine (disable system-wide)
 ────────────────────────────────
 ✓ Close button hides to tray
+  Start automatically at login
 ────────────────────────────────
 Quit (keep engine running)
 Disable FxSound && Quit
@@ -183,6 +201,15 @@ it; on GNOME the tray menu is the primary interaction (Ubuntu's
 enable an AppIndicator/StatusNotifier extension; KDE, XFCE and Cinnamon support
 StatusNotifierItem natively).
 
+**Start automatically at login:** the tray menu's *Start automatically at
+login* checkable item installs/removes a standard XDG autostart entry at
+`~/.config/autostart/fxsound-linux.desktop` (overridable with
+`FXSOUND_AUTOSTART_DIR`). The entry runs `fxsound-linux --minimized`, which
+starts the engine and shows only the tray icon; open the window from the tray
+or by launching FxSound again. Toggling it off deletes the autostart file. The
+`.desktop` entry uses `StartupNotify=false` to avoid extra launch-feedback
+spinners.
+
 Display backend: on GNOME/Wayland sessions FxSound defaults to Qt's X11/XWayland
 backend (`xcb`) to avoid the known Ubuntu 26.04 GNOME Shell 50 + Qt 6 Wayland
 busy-cursor bug (see Troubleshooting below). Use `fxsound-linux --wayland` or
@@ -195,7 +222,8 @@ Explicit quit paths: **File → Quit** or tray **Quit (keep engine running)**
 close the GUI but leave the engine service running; **Disable FxSound && Quit**
 stops the engine first. `fxsound-linux --no-tray` disables the tray for one run
 (closing then quits, leaving the engine running); `--no-engine` skips
-auto-starting the engine. Launching `fxsound-linux` while the window is hidden
+auto-starting the engine; `--minimized` starts hidden in the tray (used by the
+login autostart entry). Launching `fxsound-linux` while the window is hidden
 in the tray raises the existing window instead of starting a second copy.
 
 ## CLI
@@ -224,8 +252,8 @@ make -j$(nproc) all       # build/libfxsound_ladspa.so
 make tests                # + build/engine_test, build/ladspa_probe
 ./build/engine_test       # synthetic-tone verification of the DSP engine
 python3 tests/test_pipeline.py   # 7 tests: shm, presets, LADSPA probe metrics, controller, live PipeWire routing
-QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 27 tests: GUI widget/state/shm, preset filter, tray menu, close-to-tray, socket, platform choice, async engine ops
-make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.2.2_all.deb
+QT_QPA_PLATFORM=offscreen python3 tests/test_gui.py   # 29 tests: GUI widget/state/shm, preset filter, tray menu, close-to-tray, autostart toggle, socket, platform choice, async engine ops
+make deb                  # packaging/build_deb.sh -> dist/linux-fx_0.3.0_all.deb
 ```
 
 `engine_test` checks: bypass bit-exact, neutral ≈ −0.3 dB, THD, EQ +6 dB → +5.7 dB,

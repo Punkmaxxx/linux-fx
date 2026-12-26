@@ -1,0 +1,9 @@
+build/
+dist/
+packaging/.build/
+.git/
+tests/
+docs/
+__pycache__/
+*.pyc
+fxsound-upstream/

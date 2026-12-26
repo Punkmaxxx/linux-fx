@@ -45,7 +45,7 @@ find "$BUILD_ROOT/opt/linux-fx/app/fxsound_linux" -name '__pycache__' -type d -p
 install -m 755 build/libfxsound_ladspa.so "$BUILD_ROOT/opt/linux-fx/libfxsound_ladspa.so"
 
 # --- icons
-for size in 256 128 64 48 32; do
+for size in 512 256 128 64 48 32; do
   src="gui/fxsound_linux/assets/fxsound-linux.png"
   if [ "$size" != 256 ]; then src="gui/fxsound_linux/assets/fxsound-linux-$size.png"; fi
   if [ -f "$src" ]; then
@@ -86,6 +86,11 @@ Keywords=equalizer;eq;bass;audio;fxsound;pipewire;volume;
 StartupNotify=false
 StartupWMClass=fxsound-linux
 EOF
+
+# --- AppStream metadata
+mkdir -p "$BUILD_ROOT/usr/share/metainfo"
+install -m 644 packaging/io.github.punkmaxxx.linuxfx.metainfo.xml \
+  "$BUILD_ROOT/usr/share/metainfo/io.github.punkmaxxx.linuxfx.metainfo.xml"
 
 # --- docs
 install -m 644 README.md "$BUILD_ROOT/usr/share/doc/$PKG/README.md"

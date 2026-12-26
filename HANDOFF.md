@@ -44,9 +44,9 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
   -c <conf>`), `systemctl --user` start/stop/status; direct detached-process
   fallback when systemd unavailable or when test env overrides are set
   (`FXSOUND_SHM`, `FXSOUND_FILTER_CONFIG`, `FXSOUND_ENGINE_MODE=direct`).
-* **Packaging**: `packaging/build_deb.sh` (VERSION 0.2.2; `gui/fxsound_linux/__init__.py`
+* **Packaging**: `packaging/build_deb.sh` (VERSION 0.3.0; `gui/fxsound_linux/__init__.py`
   carries the matching `__version__` used by `--version`) builds
-  `dist/linux-fx_0.2.2_all.deb` (~196 KB): payload under `/opt/linux-fx`
+  `dist/linux-fx_0.3.0_all.deb` (~237 KB): payload under `/opt/linux-fx`
   (package + plugin), wrappers `/usr/bin/fxsound-linux` /
   `/usr/bin/fxsound-linux-ctl` (`PYTHONPATH=/opt/linux-fx/app`,
   `FXSOUND_PLUGIN=/opt/linux-fx/libfxsound_ladspa.so`), icons, desktop entry
@@ -78,6 +78,46 @@ WirePlumber 0.5, Python 3.14, PySide6 6.10.2):
     `--version` → 0.2.2); local `~/.local` refreshed; old 0.2.1 outputs removed.
     Tests: GUI 27/27, engine_test ALL PASSED, pipeline OK (live skipped: user
     engine active, left untouched).
+  - **v0.3.0** (start at login + Ubuntu App Store kit):
+    `packaging/VERSION` = 0.3.0; rebuilt `dist/linux-fx_0.3.0_all.deb` sha256
+    `ed8ffb3fe3a9125747ace5f53cc0d846353b33b658807ae7c4af84f02f554ae6`
+    (control Version 0.3.0; extracted appstreamcli/desktop validation OK;
+    `--version` → 0.3.0); local `~/.local` refreshed; old 0.2.2 outputs removed.
+    `gui/fxsound_linux/autostart.py`
+    (XDG autostart entry at `~/.config/autostart/fxsound-linux.desktop`,
+    `FXSOUND_AUTOSTART_DIR` override, `Exec=... --minimized`, `StartupNotify=false`,
+    `X-GNOME-Autostart-enabled=true`, `X-GNOME-Autostart-Delay=2`, respects
+    `Hidden=true`/`X-GNOME-Autostart-enabled=false`, toggle deletes file) and
+    checkable tray item **Start automatically at login** synced in
+    `_refresh_tray_menu`; new `--minimized` flag starts hidden in the tray
+    (falls back to visible window when no tray). Live xvfb+real DBus smoke:
+    `--minimized` registers a new StatusNotifierItem and creates no mapped
+    window; a second launch raises the existing window (`IsViewable`);
+    autostart toggle tests cover file contents, refresh sync, and toggle-off.
+    GUI tests now **29/29** (added `test_tray_autostart_setting`,
+    `test_autostart_enabled_respects_hidden_flags`). Version 0.3.0.
+  - **Store kit / AppStream** (v0.3.0): `scripts/gen_icon.py` now also emits
+    `fxsound-linux-512.png`; `install.sh` + `packaging/build_deb.sh` install the
+    512 px icon and `packaging/io.github.punkmaxxx.linuxfx.metainfo.xml` to
+    `/usr/share/metainfo` (`appstreamcli validate` OK; deb extracted validated).
+    `packaging/store/`: `icon-512.png`, `screenshots/01-main.png`, `02-presets.png`,
+    `03-tray.png` (all 1920×1080 via `scripts/gen_store_screenshots.py`, vision
+    reviewed; spectrum/meters populated, search-filter shot, captured tray menu
+    incl. new autostart item), `description.md`, `listing.yaml`, `README.md`
+    (listing fields, upload steps, classic-confinement rationale, status).
+    Root `snapcraft.yaml` + `packaging/snap/` wrappers/desktop/icon/metainfo:
+    snapcraft 9.3.0 installed via pkexec; built classic snap with
+    `snapcraft pack --destructive-mode` using clean standard-archive APT_CONFIG
+    + local pro-check shim because Ubuntu Pro attached made it pull ESM packages
+    (401); output `dist/linux-fx_0.3.0_amd64.snap` (208,056,320 B, sha256
+    `65b211c5f965f38aafea5533bd120ddfbf0f90ee92a700b55ca40560543ee917`, git-ignored).
+    Local smoke test via `pkexec snap install --classic --dangerous`: `--version`
+    → 0.3.0, `fxsound-linux-ctl status` worked (host engine visible), offscreen
+    `--version` and xvfb GUI run (4 s, no tracebacks); then `pkexec snap remove
+    linux-fx` (clean). **Snap Store upload NOT done**: `snapcraft whoami` → no
+    credentials; name `linux-fx` not registered; classic needs manual review.
+    AppStream metadata built into `.deb`; store publication blocked on user
+    Snapcraft login. `packaging/store/README.md` documents exact commands.
 * **Busy-cursor research round 2 (2026-12-25 evening, v0.2.2)**: checked
   updated Ubuntu package state on this machine: `libmutter-18-0`/`mutter-common`
   now `50.1-0ubuntu2.6` (generic launch busy-cursor fix LP #2148049 was already

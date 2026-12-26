@@ -1,0 +1,93 @@
+# Snap recipe (draft) for FxSound for Linux — see packaging/store/README.md.
+# Classic confinement is required because the app configures a system-wide
+# PipeWire/WirePlumber smart filter and a user systemd service that talks to the
+# host audio stack. Classic snaps need manual Snap Store approval.
+# Build: snapcraft pack --destructive-mode (Ubuntu 26.04; built + smoke-tested locally, ~208 MB).
+name: linux-fx
+title: FxSound for Linux
+version: "0.3.0"
+summary: System-wide audio equalizer, bass and clarity enhancer
+description: |
+  FxSound for Linux brings the free FxSound audio enhancer to Ubuntu and
+  PipeWire. It runs FxSound's own open-source DSP engine as a WirePlumber smart
+  filter, so every application is processed automatically without per-app setup.
+
+  Features:
+  * Five FxSound effects: Fidelity, Ambience, Surround, Dynamic Boost and Bass
+  * 10-band graphic equalizer with live spectrum and L/R peak meters
+  * 12 factory presets + 19 bonus presets, user presets and .fac import/export
+  * System-wide routing through a PipeWire smart filter
+  * System tray icon with quick presets, power, EQ reset and start-at-login
+  * Command-line tool fxsound-linux-ctl
+
+  Includes FxSound's DSP engine (AGPL-3.0-or-later). Not affiliated with or
+  endorsed by FxSound LLC.
+license: AGPL-3.0-or-later
+contact: https://github.com/Punkmaxxx/linux-fx/issues
+website: https://github.com/Punkmaxxx/linux-fx
+source-code: https://github.com/Punkmaxxx/linux-fx
+issues: https://github.com/Punkmaxxx/linux-fx/issues
+icon: packaging/store/icon-512.png
+confinement: classic
+base: core26
+grade: stable
+platforms:
+  amd64:
+    build-on:
+      - amd64
+    build-for:
+      - amd64
+assumes:
+  - snapd2.55
+apps:
+  fxsound-linux:
+    command: bin/fxsound-linux
+    desktop: usr/share/applications/fxsound-linux.desktop
+    common-id: io.github.punkmaxxx.linuxfx
+  fxsound-linux-ctl:
+    command: bin/fxsound-linux-ctl
+parts:
+  runtime:
+    plugin: nil
+    stage-packages:
+      - python3
+      - python3-pyside6.qtwidgets
+      - libegl1
+      - libxkbcommon-x11-0
+      - libxkbcommon0
+      - libxcb-cursor0
+      - libxcb-xinerama0
+      - libxcb-icccm4
+      - libxcb-image0
+      - libxcb-keysyms1
+      - libxcb-randr0
+      - libxcb-render-util0
+      - libxcb-shape0
+      - libglib2.0-0t64
+      - libfontconfig1
+      - libdbus-1-3
+      - libgl1
+      - fonts-dejavu-core
+    prime:
+      - -usr/share/doc
+      - -usr/share/man
+      - -usr/share/lintian
+      - -usr/share/zoneinfo
+  app:
+    plugin: dump
+    source: gui/fxsound_linux
+    organize:
+      "*": lib/linux-fx/app/fxsound_linux/
+  launcher-assets:
+    plugin: dump
+    source: packaging/snap
+  plugin:
+    plugin: make
+    source: .
+    build-packages:
+      - build-essential
+    override-build: |
+      make build/libfxsound_ladspa.so
+      install -Dm755 build/libfxsound_ladspa.so "$CRAFT_PART_INSTALL/opt/linux-fx/libfxsound_ladspa.so"
+    prime:
+      - opt/linux-fx/libfxsound_ladspa.so

@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QFile
 
 from . import __version__
 from . import config as cfg
+from .autostart import autostart_enabled, disable_autostart, enable_autostart
 from .engine_ctl import Controller, engine_status
 from .presets import parse_fac_file, preset_from_state, serialize_fac, user_presets_dir
 from .shm import EFFECT_NAMES
@@ -806,6 +807,13 @@ class MainWindow(QMainWindow):
         self.tray_close_tray_action.setChecked(bool(self.ctl.settings.get("close_to_tray", True)))
         self.tray_close_tray_action.triggered.connect(lambda checked=False: self._tray_set_close_to_tray())
         menu.addAction(self.tray_close_tray_action)
+
+        self.tray_autostart_action = QAction("Start automatically at login", menu)
+        self.tray_autostart_action.setCheckable(True)
+        self.tray_autostart_action.setChecked(autostart_enabled())
+        self.tray_autostart_action.setToolTip("Launch FxSound hidden in the system tray when you log in")
+        self.tray_autostart_action.triggered.connect(lambda checked=False: self._tray_set_autostart())
+        menu.addAction(self.tray_autostart_action)
         menu.addSeparator()
 
         act = QAction("Quit (keep engine running)", menu)
@@ -835,6 +843,9 @@ class MainWindow(QMainWindow):
         self.tray_close_tray_action.blockSignals(True)
         self.tray_close_tray_action.setChecked(bool(self.ctl.settings.get("close_to_tray", True)))
         self.tray_close_tray_action.blockSignals(False)
+        self.tray_autostart_action.blockSignals(True)
+        self.tray_autostart_action.setChecked(autostart_enabled())
+        self.tray_autostart_action.blockSignals(False)
 
         groups = self.ctl.all_presets()
         current = self.ctl.settings.get("preset", "")
@@ -926,6 +937,19 @@ class MainWindow(QMainWindow):
     def _tray_set_close_to_tray(self):
         self.ctl.settings["close_to_tray"] = bool(self.tray_close_tray_action.isChecked())
         self.ctl.save()
+        self._refresh_tray_menu()
+
+    def _tray_set_autostart(self):
+        want = bool(self.tray_autostart_action.isChecked())
+        try:
+            if want:
+                path = enable_autostart()
+                self.statusBar().showMessage(f"FxSound will start at login in the tray ({path})", 4000)
+            else:
+                disable_autostart()
+                self.statusBar().showMessage("FxSound will no longer start at login", 4000)
+        except OSError as exc:
+            QMessageBox.warning(self, "Autostart", f"Could not update login autostart:\n{exc}")
         self._refresh_tray_menu()
 
     def _quit_keep_engine(self):
@@ -1338,6 +1362,8 @@ def main(argv=None) -> int:
     parser.add_argument("--shm", help="override shared-memory state file")
     parser.add_argument("--no-engine", action="store_true", help="do not auto-start the engine")
     parser.add_argument("--no-tray", action="store_true", help="disable the system tray icon")
+    parser.add_argument("--minimized", action="store_true",
+                        help="start hidden in the system tray (used by login autostart)")
     parser.add_argument("--wayland", action="store_true",
                         help="use Qt's native Wayland backend (may hit the GNOME 50 busy-cursor bug)")
     parser.add_argument("--x11", action="store_true",
@@ -1383,7 +1409,10 @@ def main(argv=None) -> int:
         QMessageBox.critical(None, APP_TITLE, f"Could not initialise FxSound for Linux:\n{e}")
         return 1
     win = MainWindow(ctl)
-    win.show()
+    if args.minimized and win.tray_icon is not None:
+        win.hide()
+    else:
+        win.show()
     instance_server = None
     if sock_path is not None:
         instance_server = InstanceServer(sock_path, win._show_from_tray, parent=win)
